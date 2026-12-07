@@ -137,6 +137,13 @@ function inspect() {
   }
   const title = root.querySelector(".ap-title");
   if (title.getBoundingClientRect().width + TOLERANCE < title.scrollWidth) issues.push("标题被挤压");
+  // 顶栏「任务」计数应等于根节点的直接子节点数，根节点本身不计入。
+  const rootId = FIXTURE.nodes.find((node) => !node.parentId).id;
+  const expectedTasks = FIXTURE.nodes.filter((node) => node.parentId === rootId).length;
+  const taskBadge = root.querySelector(".ap-legend .ap-badge.task")?.textContent;
+  if (taskBadge !== `任务 ${expectedTasks}`) {
+    issues.push(`顶栏任务计数应为 ${expectedTasks}（不含根节点），实际为 ${taskBadge ?? "缺失"}`);
+  }
   for (const strip of root.querySelectorAll(".ap-strip.show")) {
     const box = strip.getBoundingClientRect();
     for (const child of strip.querySelectorAll(":scope > *")) {
