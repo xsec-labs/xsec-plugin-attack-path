@@ -52,5 +52,7 @@ jobs:
           node-version: 22
       - name: Check the frontend uses only host theme tokens and system fonts
         run: node --test tests/theme-contract.test.mjs
+      - name: Check the top-bar counts exclude the root node
+        run: node --test tests/graph-counts.test.mjs
       - name: Render the frontend in headless Chrome (light and dark, 1440 to 320 px)
         run: node tests/frontend-ui/run.mjs
