@@ -1184,7 +1184,8 @@ function updateEdge(edge, route) {
   edge.label.setAttribute("x", String(route.labelPos.x));
   edge.label.setAttribute("y", String(route.labelPos.y));
   edge.label.dataset.type = route.type;
-  edge.label.textContent = route.label ?? EDGE_TYPES[route.type].label;
+  // 画布只显示显式标签（规范 §2.7）：没有标签的边不画类型名，类型名只在图例与抽屉中出现。
+  edge.label.textContent = route.label ?? "";
 }
 
 function dropStale(map, live, remove) {
@@ -1401,7 +1402,12 @@ function renderDrawer(ui, model, id, actions) {
 
 // 图例距视口左缘 12px，再留 12px 间距。
 const LEGEND_CLEARANCE = 24;
-const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+// 宿主把应用设置与系统偏好合并后写入 --xsec-reduced-motion（"true" / "false"）；令牌缺失时退回系统偏好。
+const reducedMotion = () => {
+  const token = getComputedStyle(document.documentElement).getPropertyValue("--xsec-reduced-motion").trim();
+  if (token === "true" || token === "false") return token === "true";
+  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+};
 const easeOut = (t) => 1 - (1 - t) ** 3;
 
 function createView(ui, { onSelect }) {
@@ -1426,7 +1432,7 @@ function createView(ui, { onSelect }) {
     const height = ui.viewport.clientHeight;
     const drawer = ui.drawer.dataset.open === "true" ? Math.min(DRAWER_WIDTH, width) : 0;
     const legend = ui.legend.dataset.collapsed === "false" ? ui.legend.offsetWidth + LEGEND_CLEARANCE : 0;
-    return { left: legend, top: 0, width: width - drawer - legend, height };
+    return { left: legend, top: 0, width: Math.max(0, width - drawer - legend), height };
   }
 
   function apply() {
@@ -1559,6 +1565,37 @@ function createView(ui, { onSelect }) {
     else pan(-dx, -dy);
   }, { passive: false });
 
+  // Safari 捏合：gesture 事件的 scale 是相对手势开始时的累计值，按相邻两次的比值缩放，以最近的指针位置为焦点
+  // （gesture 事件本身不一定带坐标）。双指指针捏合（pinch）与手势事件可能同时触发，指针捏合进行中只更新基准值。
+  let gestureScale = 1;
+  let cursor = null;
+  ui.viewport.addEventListener("pointermove", (event) => {
+    cursor = local(event);
+  });
+  ui.viewport.addEventListener("pointerleave", () => {
+    cursor = null;
+  });
+  const onGesture = (event) => {
+    event.preventDefault();
+    if (event.type === "gesturestart") {
+      stopMotion();
+      gestureScale = 1;
+      return;
+    }
+    if (event.type === "gestureend") {
+      gestureScale = 1;
+      return;
+    }
+    const factor = event.scale / gestureScale;
+    gestureScale = event.scale;
+    if (pinch || !Number.isFinite(factor) || factor <= 0) return;
+    const p = cursor ?? { x: ui.viewport.clientWidth / 2, y: ui.viewport.clientHeight / 2 };
+    zoomAt(p.x, p.y, factor);
+  };
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+    ui.viewport.addEventListener(type, onGesture);
+  }
+
   // 指针只在拖拽或双指手势开始后才捕获：单击不捕获，click 才会落在卡片上（捕获后 click 的目标是视口）。
   function capturePointer(id) {
     if (!ui.viewport.hasPointerCapture(id)) ui.viewport.setPointerCapture(id);
@@ -1669,7 +1706,7 @@ function createView(ui, { onSelect }) {
     centreOnLayout(p.x, p.y);
   });
   ui.minimapSvg.addEventListener("pointermove", (event) => {
-    if (!minimapDrag) return;
+    if (!minimapDrag || !view.model) return;
     const p = minimapPoint(event);
     centreOnLayout(p.x, p.y);
   });
@@ -1708,13 +1745,13 @@ function createView(ui, { onSelect }) {
       goTo({ x: view.x + dx, y: view.y + dy, scale: view.scale }, TWEEN_KEY_MS);
     },
     centerOn(id) {
-      const pos = view.model.layout.positions.get(id);
+      const pos = view.model?.layout.positions.get(id);
       if (!pos) return;
       const scale = Math.max(view.scale, CENTER_MIN_SCALE);
       goTo(centreTarget(pos.x + CARD_W / 2, pos.y + CARD_H / 2, scale), TWEEN_FRAME_MS);
     },
     reveal(id) {
-      const pos = view.model.layout.positions.get(id);
+      const pos = view.model?.layout.positions.get(id);
       if (!pos) return;
       const box = visibleRect();
       const s = view.scale;
@@ -1804,6 +1841,7 @@ function createController(host) {
   const showEmptyState = (title, text, tone = "neutral") => {
     clearGraph();
     model = null;
+    canvasView.setModel(null);
     closeDrawer();
     setGraphChrome(false);
     ui.scope.textContent = "";
@@ -2088,6 +2126,8 @@ function createController(host) {
       nodes = [];
       subagents = [];
       operations = [];
+      edges = [];
+      findings = [];
       numbering = createNumbering();
       selectedId = null;
       highlight = null;

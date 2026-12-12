@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // 无头 Chrome 渲染与交互检查。
 // 矩阵：亮色 / 暗色 × 1440 / 880 / 560 / 320 px（减少动态效果）；亮色 / 暗色的高对比（1440 px）；
-// 空图、读取失败、未绑定任务三种空态；亮色 / 暗色的交互自测（滚轮平移、Ctrl+滚轮以指针缩放、拖拽惯性、
-// 点击选中与抽屉、Esc 关闭、小地图定位、缩放按钮、适应窗口）。
+// 空图、读取失败、未绑定任务三种空态；边与发现读取失败时退回派生边；切换任务后不残留旧内容；
+// 减少动态效果以宿主令牌 --xsec-reduced-motion 为准；亮色 / 暗色的交互自测（滚轮平移、Ctrl+滚轮以指针缩放、
+// Safari 捏合、拖拽惯性、点击选中与抽屉、Esc 关闭、小地图定位、缩放按钮、适应窗口）。
 // 用法：node tests/frontend-ui/run.mjs [--screenshots <目录>]
 // Chrome 从 CHROME_BIN 读取，否则依次查找 /usr/bin/google-chrome 等系统路径（ubuntu-24.04 镜像预装）。
 import { spawn } from "node:child_process";
@@ -306,6 +307,124 @@ async function main() {
       }
     }
 
+    // 图的状态快照：卡片 id、边类型、边标签、可见的严重度徽标数、整棵树的文字。
+    const FIXTURE_IDS = ["custom", "enum", "evidence", "goal", "gone", "kerb", "root", "smb"];
+    const GRAPH_STATE = `(() => {
+      const root = document.querySelector(".ap-root");
+      return {
+        cards: [...root.querySelectorAll(".ap-card")].map((card) => card.dataset.id).sort(),
+        edges: [...root.querySelectorAll("path.ap-edge")].map((edge) => edge.dataset.type).sort(),
+        labels: [...root.querySelectorAll("text.ap-edge-label")].map((label) => label.textContent),
+        severities: [...root.querySelectorAll(".ap-card .ap-sev")].filter((badge) => !badge.hidden).length,
+        text: root.textContent,
+      };
+    })()`;
+
+    // 边与发现读取失败（旧宿主没有这两个方法）：节点照常显示，结构边按 parentId 退回派生，不画默认类型名，没有严重度徽标。
+    for (const theme of THEMES) {
+      const label = `${theme} 1440px 边与发现读取失败`;
+      await open(theme);
+      const graph = await evaluate(
+        cdp,
+        `window.__attackPath.start(${q(theme)}, "edges-fail").then(() => ${GRAPH_STATE})`,
+      );
+      const problems = [...consoleProblems()];
+      if (graph.cards.join() !== FIXTURE_IDS.join()) {
+        problems.push(`卡片应为 ${FIXTURE_IDS.join("、")}，实际 ${graph.cards.join("、")}`);
+      }
+      if (graph.edges.length !== 7 || graph.edges.some((type) => type !== "derive")) {
+        problems.push(`应只退回 7 条派生边，实际 ${graph.edges.length} 条：${graph.edges.join("、") || "无"}`);
+      }
+      if (graph.labels.some((text) => text !== "")) {
+        problems.push(`派生边不应画默认类型名，实际标签：${graph.labels.join("、")}`);
+      }
+      if (graph.severities !== 0) problems.push(`没有发现时不应显示严重度徽标：${graph.severities}`);
+      finish(label, problems, `派生边 ${graph.edges.length}`);
+    }
+
+    // 切换任务：加载期间旧卡片、旧边与旧徽标必须已经移除；切换完成后只剩新任务的内容；切到未绑定任务后空态干净。
+    for (const theme of THEMES) {
+      const label = `${theme} 1440px 切换任务不残留`;
+      await open(theme);
+      const before = await evaluate(cdp, `window.__attackPath.start(${q(theme)}).then(() => ${GRAPH_STATE})`);
+      const problems = [];
+      if (
+        before.cards.length !== FIXTURE_IDS.length ||
+        before.edges.length !== 11 ||
+        before.severities === 0 ||
+        !before.labels.includes("凭据复用")
+      ) {
+        problems.push(`切换前应为完整图：卡片 ${before.cards.length}、边 ${before.edges.length}、徽标 ${before.severities}`);
+      }
+      await evaluate(cdp, "window.__attackPath.hold()");
+      await evaluate(cdp, 'void window.__attackPath.switchTo("other")');
+      const pending = await evaluate(cdp, GRAPH_STATE);
+      if (pending.cards.length !== 0 || pending.edges.length !== 0 || pending.severities !== 0 || pending.text.includes("SMB 签名未启用")) {
+        problems.push(`加载期间残留旧内容：卡片 ${pending.cards.length}、边 ${pending.edges.length}、徽标 ${pending.severities}`);
+      }
+      await evaluate(cdp, "window.__attackPath.release()");
+      await waitUntil(cdp, `(${GRAPH_STATE}).cards.join() === "b-leaf,b-root"`, `${theme} 切换到另一任务`);
+      const after = await evaluate(cdp, GRAPH_STATE);
+      if (after.edges.join() !== "derive") problems.push(`另一任务应只有 1 条派生边，实际：${after.edges.join("、") || "无"}`);
+      if (after.severities !== 1) problems.push(`另一任务应只有 b-leaf 的 1 个徽标，实际 ${after.severities}`);
+      if (/SMB 签名未启用|拿到域管理员凭据|凭据复用/.test(after.text)) problems.push("切换后仍能看到旧任务的标题或标签");
+      const unbound = await evaluate(
+        cdp,
+        `window.__attackPath.switchTo("unbound").then(() => {
+          document.querySelector('[data-act="fit"]').click();
+          return {
+            ...(${GRAPH_STATE}),
+            emptyTitle: document.querySelector(".ap-empty-state strong")?.textContent ?? null,
+            legendHidden: document.querySelector(".ap-legend").hidden,
+            minimapHidden: document.querySelector(".ap-minimap").hidden,
+          };
+        })`,
+      );
+      if (unbound.cards.length !== 0 || unbound.edges.length !== 0 || unbound.severities !== 0 || /另一个任务|凭据复用/.test(unbound.text)) {
+        problems.push(`切到未绑定任务后仍残留内容：卡片 ${unbound.cards.length}、边 ${unbound.edges.length}、徽标 ${unbound.severities}`);
+      }
+      if (unbound.emptyTitle !== SCENARIO_TITLES.unbound) {
+        problems.push(`空态标题应为「${SCENARIO_TITLES.unbound}」，实际为 ${unbound.emptyTitle}`);
+      }
+      if (!unbound.legendHidden || !unbound.minimapHidden) problems.push("空态不应显示图例或小地图");
+      finish(label, [...problems, ...consoleProblems()]);
+    }
+
+    // 减少动态效果以宿主令牌为准：令牌为 false 时，即使系统要求减少动态效果，缩放仍做补间；
+    // 令牌为 true 时，即使系统没有要求，缩放直接到终点。
+    const ZOOM_IN_NOW = `(() => {
+      const scaleOf = () => new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".ap-canvas")).transform).a;
+      const before = scaleOf();
+      document.querySelector('[data-act="zoom-in"]').click();
+      return { before, immediate: scaleOf() };
+    })()`;
+    for (const theme of THEMES) {
+      const label = `${theme} 1440px 减少动态效果读取宿主令牌`;
+      await open(theme, { motion: "reduce" });
+      await evaluate(cdp, `window.__attackPath.start(${q(theme)})`);
+      const problems = [];
+      await evaluate(cdp, 'document.documentElement.style.setProperty("--xsec-reduced-motion", "false")');
+      const animated = await evaluate(cdp, ZOOM_IN_NOW);
+      await delay(400);
+      const animatedEnd = (await evaluate(cdp, CANVAS_STATE)).scale;
+      if (animated.immediate !== animated.before || animatedEnd <= animated.before) {
+        problems.push(`令牌为 false 时应补间：${animated.before} → 即时 ${animated.immediate} → 终点 ${animatedEnd}`);
+      }
+      await cdp.send("Emulation.setEmulatedMedia", {
+        media: "screen",
+        features: [
+          { name: "prefers-color-scheme", value: theme },
+          { name: "prefers-reduced-motion", value: "no-preference" },
+        ],
+      });
+      await evaluate(cdp, 'document.documentElement.style.setProperty("--xsec-reduced-motion", "true")');
+      const reduced = await evaluate(cdp, ZOOM_IN_NOW);
+      if (reduced.immediate <= reduced.before) {
+        problems.push(`令牌为 true 时应直接到终点：${reduced.before} → 即时 ${reduced.immediate}`);
+      }
+      finish(label, [...problems, ...consoleProblems()]);
+    }
+
     for (const theme of THEMES) {
       const label = `${theme} 1440px 交互`;
       await open(theme, { motion: "no-preference" });
@@ -365,6 +484,36 @@ async function main() {
         })()`,
       );
       check(fitted, "适应窗口后所有卡片都在视口内");
+
+      // Safari 捏合：gesture 事件的 scale 是累计值，按增量缩放并以指针为焦点，且阻止页面自身的缩放（dispatchEvent 返回 false）。
+      // Chrome 不派发 gesture 事件，这里用带 scale 的合成事件驱动。
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py, button: "none", buttons: 0 });
+      const pinchStart = await evaluate(cdp, CANVAS_STATE);
+      const gesture = (type, scale) =>
+        evaluate(
+          cdp,
+          `(() => {
+            const event = new Event(${q(type)}, { bubbles: true, cancelable: true });
+            Object.defineProperty(event, "scale", { value: ${scale} });
+            return document.querySelector(".ap-viewport").dispatchEvent(event);
+          })()`,
+        );
+      const cancelled = [
+        !(await gesture("gesturestart", 1)),
+        !(await gesture("gesturechange", 1.5)),
+        !(await gesture("gesturechange", 1.2)),
+        !(await gesture("gestureend", 1.2)),
+      ];
+      await delay(60);
+      const pinchEnd = await evaluate(cdp, CANVAS_STATE);
+      const [g0, g1] = anchor(pinchStart);
+      const [h0, h1] = anchor(pinchEnd);
+      check(
+        cancelled.every(Boolean) &&
+          Math.abs(pinchEnd.scale / pinchStart.scale - 1.2) < 1e-3 &&
+          Math.hypot(h0 - g0, h1 - g1) < 1.5,
+        `Safari 捏合以累计 scale 的增量缩放并以指针为焦点（${pinchStart.scale.toFixed(3)} → ${pinchEnd.scale.toFixed(3)}），阻止页面缩放`,
+      );
 
       const center = await evaluate(cdp, cardCenter("root"));
       await clickAt(cdp, center.x, center.y);

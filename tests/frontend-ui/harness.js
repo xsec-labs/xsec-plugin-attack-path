@@ -1,10 +1,12 @@
 // 渲染测试页的宿主桩，只供 tests/frontend-ui/run.mjs 使用。
 // 加载真实前端 com.xsec.desktop/frontend/index.js，按 Desktop 的方式推送 --xsec-* 主题 token，
-// 按场景挂载（完整图、空图、读取失败、未绑定任务），并通过 window.__attackPath 把检查结果交给运行器。
+// 按场景挂载（完整图、空图、读取失败、未绑定任务、边与发现读取失败），可在同一页面内切换任务（switchTo），
+// 并通过 window.__attackPath 把检查结果交给运行器。
 import { activate } from "/frontend/index.js";
 
 const TOLERANCE = 1;
 const CONTEXT = { visible: true, workspace: { binding: { assignmentId: "assignment-ui-test" } } };
+const OTHER_CONTEXT = { visible: true, workspace: { binding: { assignmentId: "assignment-ui-other" } } };
 const UNBOUND_CONTEXT = { visible: true, workspace: { binding: null } };
 
 // 颜色只用于渲染检查。分类色取值与宿主 theme.Derived.Category 的同量级取值一致。
@@ -66,7 +68,7 @@ const THEMES = {
 };
 
 // 固定数据覆盖：根节点与四类以上节点类型、超长标题、各状态分组、预算耗尽与暂停（由子 Agent 状态原因给出）、
-// 一条环（派生边 kerb→evidence 与意图链 evidence→kerb）、四类连线、带等级的发现、一个待恢复操作。
+// 一条环（派生边 kerb→evidence 与意图链 evidence→kerb）、四类连线（prove 带自定义标签）、带等级的发现、一个待恢复操作。
 const FIXTURE = {
   nodes: [
     { id: "root", title: "内网横向移动路径验证", nodeType: "root", status: "running", priority: 9, target: "10.20.0.0/24" },
@@ -105,7 +107,7 @@ const FIXTURE = {
   edges: [
     { type: "produce", fromId: "enum", toId: "kerb", label: null, createdAt: 0 },
     { type: "intent_chain", fromId: "enum", toId: "kerb", label: null, createdAt: 0 },
-    { type: "prove", fromId: "smb", toId: "goal", label: null, createdAt: 0 },
+    { type: "prove", fromId: "smb", toId: "goal", label: "凭据复用", createdAt: 0 },
     { type: "intent_chain", fromId: "evidence", toId: "kerb", label: null, createdAt: 0 },
   ],
   findingsByNode: {
@@ -119,8 +121,32 @@ const FIXTURE = {
   operations: [{ operationId: "op-1", operation: { type: "report_finalize" }, result: { diagnostic: "报告终结被阻断" } }],
 };
 
-const SCENARIOS = new Set(["full", "empty", "error", "unbound"]);
+// 切换任务用的另一份数据：节点与发现都与 FIXTURE 不同，用来检查旧任务的模型、边与发现不会残留。
+const OTHER = {
+  nodes: [
+    { id: "b-root", title: "另一个任务的根节点", nodeType: "root", status: "running", priority: 5 },
+    { id: "b-leaf", parentId: "b-root", title: "另一个任务的叶子节点", nodeType: "goal", status: "idle", priority: 3 },
+  ],
+  subagents: [],
+  operations: [],
+  edges: [],
+  findingsByNode: { "b-leaf": [{ id: "f-b", nodeId: "b-leaf", title: "另一个任务的发现", severity: "medium" }] },
+};
+const EMPTY = { nodes: [], subagents: [], operations: [], edges: [], findingsByNode: {} };
+// edges-fail：节点与 FIXTURE 相同，但宿主没有 edges.list 与 findings.by-node 两个方法（旧宿主）。
+const DATA = { full: FIXTURE, "edges-fail": FIXTURE, other: OTHER, empty: EMPTY, error: EMPTY, unbound: EMPTY };
+const SCENARIOS = new Set(Object.keys(DATA));
+const WITH_NODES = new Set(["full", "edges-fail", "other"]);
+const TREE_METHOD = "xsec.attack-path.tree.list";
+const EDGES_METHOD = "xsec.attack-path.edges.list";
+const FINDINGS_METHOD = "xsec.attack-path.findings.by-node";
 let current = null;
+let hostScenario = "full";
+let controller = null;
+let mountedRoot = null;
+// hold() 之后宿主的读取全部挂起，直到 release()：用来检查加载期间界面上是否还残留旧任务的内容。
+let gate = null;
+let openGate = null;
 
 function applyTheme(name) {
   const tokens = THEMES[name];
@@ -138,21 +164,27 @@ function expectedBackground() {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function createHost(scenario) {
-  const full = scenario === "full";
-  const answers = {
+// 宿主桩按 hostScenario 取数据；edges-fail 模拟旧宿主：edges.list 与 findings.by-node 调用即失败。
+function createHost() {
+  // 每次请求都按当前 hostScenario 取数据，切换任务后宿主才会返回另一任务的内容。
+  const answersFor = (data) => ({
     "xsec.attack-path.tree.list": {
-      content: [{ type: "text", text: JSON.stringify({ items: full ? FIXTURE.nodes : [] }) }],
+      content: [{ type: "text", text: JSON.stringify({ items: data.nodes }) }],
     },
-    "xsec.attack-path.subagents.list": { subagents: full ? FIXTURE.subagents : [] },
-    "xsec.attack-path.operations.list": { operations: full ? FIXTURE.operations : [] },
-    "xsec.attack-path.edges.list": { edges: full ? FIXTURE.edges : [] },
-    "xsec.attack-path.findings.by-node": { findingsByNode: full ? FIXTURE.findingsByNode : {} },
-  };
+    "xsec.attack-path.subagents.list": { subagents: data.subagents },
+    "xsec.attack-path.operations.list": { operations: data.operations },
+    [EDGES_METHOD]: { edges: data.edges },
+    [FINDINGS_METHOD]: { findingsByNode: data.findingsByNode },
+  });
   return {
     async request(method) {
+      if (gate) await gate;
+      const answers = answersFor(DATA[hostScenario]);
       if (!(method in answers)) throw new Error(`未预期的宿主方法：${method}`);
-      if (scenario === "error" && method === "xsec.attack-path.tree.list") throw new Error("宿主连接已断开");
+      if (hostScenario === "error" && method === TREE_METHOD) throw new Error("宿主连接已断开");
+      if (hostScenario === "edges-fail" && (method === EDGES_METHOD || method === FINDINGS_METHOD)) {
+        throw new Error(`宿主未提供方法：${method}`);
+      }
       return answers[method];
     },
     onData() {
@@ -161,12 +193,16 @@ function createHost(scenario) {
   };
 }
 
+// 切换任务后旧卡片可能仍在 DOM 中，所以等待本场景独有的卡片，而不是任意一张卡片。
+const READY_CARD = {
+  full: '.ap-card[data-id="root"]',
+  "edges-fail": '.ap-card[data-id="root"]',
+  other: '.ap-card[data-id="b-leaf"]',
+};
+
 async function settle(root, scenario) {
   const deadline = Date.now() + 10_000;
-  const ready = () =>
-    scenario === "full"
-      ? root.querySelector(".ap-card")
-      : root.querySelector(".ap-empty-state:not([hidden])");
+  const ready = () => root.querySelector(READY_CARD[scenario] ?? ".ap-empty-state:not([hidden])");
   while (!ready()) {
     if (Date.now() > deadline) throw new Error(`场景 ${scenario} 没有渲染完成`);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -238,14 +274,39 @@ function inspect() {
 }
 
 window.__attackPathRun = new URLSearchParams(location.search).get("run");
+function contextFor(scenario) {
+  if (scenario === "unbound") return UNBOUND_CONTEXT;
+  if (scenario === "other") return OTHER_CONTEXT;
+  return CONTEXT;
+}
+
 window.__attackPath = {
   async start(name, scenario = "full") {
     if (!SCENARIOS.has(scenario)) throw new Error(`未知场景：${scenario}`);
     applyTheme(name);
-    const root = document.getElementById("root");
-    const controller = activate(createHost(scenario));
-    await controller.mount(root, scenario === "unbound" ? UNBOUND_CONTEXT : CONTEXT);
-    await settle(root, scenario);
+    hostScenario = scenario;
+    mountedRoot = document.getElementById("root");
+    controller = activate(createHost());
+    await controller.mount(mountedRoot, contextFor(scenario));
+    await settle(mountedRoot, scenario);
+  },
+  // 在同一页面内切换任务：宿主换成另一任务的数据，控制器应整体替换旧的模型、边与发现。
+  async switchTo(scenario) {
+    if (!controller) throw new Error("尚未挂载，不能切换任务");
+    if (!SCENARIOS.has(scenario)) throw new Error(`未知场景：${scenario}`);
+    hostScenario = scenario;
+    await controller.update(contextFor(scenario));
+    await settle(mountedRoot, scenario);
+  },
+  hold() {
+    gate = new Promise((resolve) => {
+      openGate = resolve;
+    });
+  },
+  release() {
+    openGate?.();
+    gate = null;
+    openGate = null;
   },
   inspect,
 };
