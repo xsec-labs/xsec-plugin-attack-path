@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>攻击路径前端渲染测试</title>
+    <style>
+      /* 宿主把插件根节点放进有确定高度的容器；测试页要模拟同样的尺寸，否则画布视口高度为 0。 */
+      html, body, #root { margin: 0; height: 100%; }
+    </style>
   </head>
   <body>
     <div data-xsec-plugin-root id="root"></div>

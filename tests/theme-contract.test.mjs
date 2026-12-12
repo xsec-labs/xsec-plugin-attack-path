@@ -15,6 +15,10 @@ const HOST_THEME_TOKENS = new Set([
   "bg-subtle",
   "border-default",
   "border-subtle",
+  // 分类色取自宿主 theme.Derived.Category；宿主侧注入尚未接入，见 PR 描述。
+  "category-pink",
+  "category-teal",
+  "category-violet",
   "color-mode",
   "content-surface",
   "control-height",
