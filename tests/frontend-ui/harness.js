@@ -103,17 +103,19 @@ const FIXTURE = {
     { id: "s-custom", role: "自定义", status: "some_custom_status_that_is_very_long_and_unbounded", node_id: "custom", status_reason: "paused" },
   ],
   edges: [
-    { type: "produce", from: "enum", to: "kerb" },
-    { type: "intent_chain", from: "enum", to: "kerb" },
-    { type: "prove", from: "smb", to: "goal" },
-    { type: "intent_chain", from: "evidence", to: "kerb" },
+    { type: "produce", fromId: "enum", toId: "kerb", label: null, createdAt: 0 },
+    { type: "intent_chain", fromId: "enum", toId: "kerb", label: null, createdAt: 0 },
+    { type: "prove", fromId: "smb", toId: "goal", label: null, createdAt: 0 },
+    { type: "intent_chain", fromId: "evidence", toId: "kerb", label: null, createdAt: 0 },
   ],
-  findings: [
-    { id: "f-1", title: "SMB 签名未启用", severity: "high", nodeId: "smb" },
-    { id: "f-2", title: "Kerberoast 可离线破解", severity: "critical", nodeId: "kerb" },
-    { id: "f-3", title: "共享目录可写", severity: "medium", nodeId: "enum" },
-    { id: "f-4", title: "服务清单", severity: "info", nodeId: "enum" },
-  ],
+  findingsByNode: {
+    smb: [{ id: "f-1", nodeId: "smb", title: "SMB 签名未启用", severity: "high" }],
+    kerb: [{ id: "f-2", nodeId: "kerb", title: "Kerberoast 可离线破解", severity: "critical" }],
+    enum: [
+      { id: "f-3", nodeId: "enum", title: "共享目录可写", severity: "medium" },
+      { id: "f-4", nodeId: "enum", title: "服务清单", severity: "info" },
+    ],
+  },
   operations: [{ operationId: "op-1", operation: { type: "report_finalize" }, result: { diagnostic: "报告终结被阻断" } }],
 };
 
@@ -144,6 +146,8 @@ function createHost(scenario) {
     },
     "xsec.attack-path.subagents.list": { subagents: full ? FIXTURE.subagents : [] },
     "xsec.attack-path.operations.list": { operations: full ? FIXTURE.operations : [] },
+    "xsec.attack-path.edges.list": { edges: full ? FIXTURE.edges : [] },
+    "xsec.attack-path.findings.by-node": { findingsByNode: full ? FIXTURE.findingsByNode : {} },
   };
   return {
     async request(method) {
@@ -239,7 +243,7 @@ window.__attackPath = {
     if (!SCENARIOS.has(scenario)) throw new Error(`未知场景：${scenario}`);
     applyTheme(name);
     const root = document.getElementById("root");
-    const controller = activate(createHost(scenario), scenario === "full" ? { edges: FIXTURE.edges, findings: FIXTURE.findings } : {});
+    const controller = activate(createHost(scenario));
     await controller.mount(root, scenario === "unbound" ? UNBOUND_CONTEXT : CONTEXT);
     await settle(root, scenario);
   },

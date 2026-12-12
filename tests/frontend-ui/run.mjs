@@ -373,6 +373,18 @@ async function main() {
       check(selected.drawer === "true" && selected.selected === "root", "单击卡片选中并打开抽屉");
       if (shotDir) await shoot(cdp, join(shotDir, `${theme}-drawer.png`));
 
+      // 焦点在抽屉控件上时方向键交还给抽屉滚动，不平移画布。
+      const focusedInDrawer = await evaluate(
+        cdp,
+        `(() => { document.querySelector('.ap-drawer button')?.focus(); return document.activeElement?.closest('.ap-drawer') != null; })()`,
+      );
+      const beforeArrow = await evaluate(cdp, CANVAS_STATE);
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      await delay(60);
+      const afterArrow = await evaluate(cdp, CANVAS_STATE);
+      check(focusedInDrawer && afterArrow.y === beforeArrow.y, "抽屉内方向键不平移画布（焦点在抽屉控件上）");
+
       await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await delay(300);

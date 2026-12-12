@@ -8,6 +8,8 @@ import {
   nodeStatusView,
   priorityView,
   readAttackPathNodes,
+  readEdges,
+  readFindings,
   readSubagents,
   subagentStatusView,
 } from "../com.xsec.desktop/frontend/index.js";
@@ -186,6 +188,27 @@ test("图模型：编号、类型与状态分组，计数与节点数一致", ()
   assert.equal(byId.get("root").priority.tone, "danger");
   assert.deepEqual(graph.counts.groups, { running: 0, done: 1, failed: 1, blocked: 1, skipped: 0, cancelled: 0, stopped: 0, budget: 1 });
   assert.equal(Object.values(graph.counts.types).reduce((sum, count) => sum + count, 0), graph.nodes.length);
+});
+
+test("读取接口：边与发现按宿主形状读取，发现按节点键归属，缺失时为空", () => {
+  assert.deepEqual(readEdges(undefined), []);
+  assert.deepEqual(readFindings({}), []);
+  assert.deepEqual(readFindings({ findingsByNode: { a: [{ id: "f-1", title: "x", severity: "high" }] } }), [
+    { id: "f-1", title: "x", severity: "high", nodeId: "a" },
+  ]);
+  const base = { parentId: null, priority: null, target: null, brief: null, conclusion: null, subagentId: null };
+  const graph = buildGraph({
+    nodes: [
+      { ...base, id: "a", title: "A", nodeType: "fact", status: "done" },
+      { ...base, id: "b", title: "B", nodeType: "intent", status: "running" },
+    ],
+    edges: readEdges({ edges: [{ fromId: "a", toId: "b", type: "prove", label: null, createdAt: 1 }] }),
+    findings: readFindings({ findingsByNode: { b: [{ id: "f-9", title: "高危", severity: "high" }] } }),
+    numbering: createNumbering(),
+  });
+  assert.equal(graph.counts.edges.prove, 1);
+  assert.equal(graph.nodes.find((node) => node.id === "b").findings.length, 1);
+  assert.equal(graph.nodes.find((node) => node.id === "a").findings.length, 0);
 });
 
 test("严重度：卡片显示关联发现中最高的一级，未知等级按原值中性显示", () => {

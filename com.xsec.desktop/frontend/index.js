@@ -1,6 +1,8 @@
 const TREE_METHOD = "xsec.attack-path.tree.list";
 const SUBAGENTS_METHOD = "xsec.attack-path.subagents.list";
 const OPERATIONS_METHOD = "xsec.attack-path.operations.list";
+const EDGES_METHOD = "xsec.attack-path.edges.list";
+const FINDINGS_METHOD = "xsec.attack-path.findings.by-node";
 const RESUME_OPERATION_METHOD = "xsec.attack-path.operations.resume";
 const OPEN_TOOL_METHOD = "xsec.workspace.tool.open";
 const SUBAGENT_PLUGIN_ID = "com.xsec.workspace.sub-agent";
@@ -263,7 +265,7 @@ export function readAttackPathNodes(result) {
   return payload.items.map(normalizeAttackPathNode);
 }
 
-// 边与发现的读取接口由并行线程新增（见 PR 契约）；形状未定前只接受这里列出的字段，其余丢弃。
+// 边与发现来自 xsec.attack-path.edges.list / findings.by-node（PR #1555 契约）；只取这里列出的字段，其余丢弃。
 function normalizeEdge(raw) {
   const type = raw?.type;
   const from = textOrNull(raw?.from ?? raw?.fromId ?? raw?.from_id);
@@ -297,6 +299,20 @@ function normalizeSubagent(raw) {
 
 export function readSubagents(payload) {
   return Array.isArray(payload?.subagents) ? payload.subagents.map(normalizeSubagent).filter(Boolean) : [];
+}
+
+// 边：{edges: [{fromId, toId, type, label, createdAt}]}，派生边也在其中（buildGraph 按键去重）。
+export function readEdges(payload) {
+  return Array.isArray(payload?.edges) ? payload.edges : [];
+}
+
+// 发现：{findingsByNode: {<节点 ID>: [finding...]}}，展平为带 nodeId 的列表；键即归属节点。
+export function readFindings(payload) {
+  const byNode = payload?.findingsByNode;
+  if (!byNode || typeof byNode !== "object") return [];
+  return Object.entries(byNode).flatMap(([nodeId, rows]) =>
+    Array.isArray(rows) ? rows.map((row) => ({ ...row, nodeId })) : [],
+  );
 }
 
 // ---- 视图状态：优先级、严重度、节点状态（预算耗尽/已暂停来自子 Agent 的 status_reason）。
@@ -1728,7 +1744,7 @@ function createView(ui, { onSelect }) {
 
 // ---- 控制器：状态、操作恢复、子 Agent、加载 ----
 
-function createController(host, { edges = [], findings = [] } = {}) {
+function createController(host) {
   let ui = null;
   let canvasView = null;
   let root = null;
@@ -1747,6 +1763,8 @@ function createController(host, { edges = [], findings = [] } = {}) {
   let nodes = [];
   let subagents = [];
   let operations = [];
+  let edges = [];
+  let findings = [];
   let numbering = createNumbering();
   let model = null;
   let selectedId = null;
@@ -1893,21 +1911,35 @@ function createController(host, { edges = [], findings = [] } = {}) {
   };
 
 
+  // 边与发现是增强数据：读取失败（宿主尚未提供该方法等）时记录告警并退回空集，节点仍正常显示。
+  const readOptional = async (method, read) => {
+    try {
+      return read(await host.request(method, {}));
+    } catch (error) {
+      console.warn("attack_path.optional.unavailable", { method, message: error instanceof Error ? error.message : String(error) });
+      return [];
+    }
+  };
+
   const load = async () => {
     if (disposed || loading || !visible || !assignmentId) return;
     loading = true;
     const generation = ++requestGeneration;
     let succeeded = false;
     try {
-      const [treeResult, subagentResult, operationResult] = await Promise.all([
+      const [treeResult, subagentResult, operationResult, edgeRows, findingRows] = await Promise.all([
         host.request(TREE_METHOD, {}),
         host.request(SUBAGENTS_METHOD, {}),
         host.request(OPERATIONS_METHOD, {}),
+        readOptional(EDGES_METHOD, readEdges),
+        readOptional(FINDINGS_METHOD, readFindings),
       ]);
       if (disposed || generation !== requestGeneration) return;
       nodes = readAttackPathNodes(treeResult);
       subagents = readSubagents(subagentResult);
       operations = Array.isArray(operationResult?.operations) ? operationResult.operations : [];
+      edges = edgeRows;
+      findings = findingRows;
       loaded = true;
       loadError = null;
       succeeded = true;
@@ -2018,6 +2050,8 @@ function createController(host, { edges = [], findings = [] } = {}) {
 
   const onKey = (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // 抽屉与图例可滚动：焦点在其中时方向键与缩放键交还给面板原生行为，只有 Esc 仍全局生效。
+    if (event.target.closest?.(".ap-drawer, .ap-legend") && event.key !== "Escape") return;
     if (event.key === "ArrowLeft") canvasView.nudge(KEY_PAN_PX, 0);
     else if (event.key === "ArrowRight") canvasView.nudge(-KEY_PAN_PX, 0);
     else if (event.key === "ArrowUp") canvasView.nudge(0, KEY_PAN_PX);
@@ -2101,6 +2135,6 @@ function createController(host, { edges = [], findings = [] } = {}) {
   };
 }
 
-export function activate(host, seeds = {}) {
-  return createController(host, seeds);
+export function activate(host) {
+  return createController(host);
 }
