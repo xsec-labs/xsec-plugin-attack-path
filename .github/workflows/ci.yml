@@ -2,7 +2,8 @@ name: Plugin source validation
 
 on:
   push:
-    branches: [main, beta]
+    # claude/artex-frontend 的推送运行 CI，PR 的检查才能挂在它的提交上（base 为功能分支，pull_request 不触发）。
+    branches: [main, beta, claude/artex-frontend]
   pull_request:
     branches: [main, beta]
 
@@ -52,5 +53,7 @@ jobs:
           node-version: 22
       - name: Check the frontend uses only host theme tokens and system fonts
         run: node --test tests/theme-contract.test.mjs
+      - name: Check the graph model, status and layout logic
+        run: node --test tests/graph.test.mjs
       - name: Render the frontend in headless Chrome (light and dark, 1440 to 320 px)
         run: node tests/frontend-ui/run.mjs
