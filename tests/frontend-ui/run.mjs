@@ -291,6 +291,9 @@ async function main() {
             minimapHidden: document.querySelector(".ap-minimap").hidden,
           }))`,
         );
+        // 无图时点「适应窗口」不应抛错（fit 在 model 为空时直接解构）。
+        await evaluate(cdp, `document.querySelector('[data-act="fit"]').click()`);
+        await delay(50);
         const problems = [
           ...result.issues,
           ...consoleProblems(scenario === "error" ? ["attack_path.load.failed"] : []),
@@ -375,6 +378,8 @@ async function main() {
       await delay(300);
       const closed = await evaluate(cdp, CANVAS_STATE);
       check(closed.drawer === "false" && closed.selected === null, "Esc 关闭抽屉并取消选中");
+      const hidden = await evaluate(cdp, "getComputedStyle(document.querySelector('.ap-drawer')).visibility");
+      check(hidden === "hidden", `关闭后抽屉不可见（visibility: ${hidden}），键盘与读屏不再进入其中的控件`);
 
       const far = await evaluate(
         cdp,

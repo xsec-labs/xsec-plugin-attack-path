@@ -635,28 +635,30 @@ export function layoutGraph(ids, edges) {
   };
   for (const edge of valid) {
     const chain = dummyChain.get(edge.key);
-    const drawn = reversed.has(edge.key) ? [...chain].reverse() : chain;
-    portList(`${edge.from}|out`).push({ key: edge.key, sort: centreOf(drawn[0] ?? edge.to) });
-    portList(`${edge.to}|in`).push({ key: edge.key, sort: centreOf(drawn.at(-1) ?? edge.from) });
+    const back = reversed.has(edge.key);
+    const drawn = back ? [...chain].reverse() : chain;
+    // 回边从源卡片左侧出、从目标卡片右侧入：箭头从卡外指向目标，不穿过卡片。
+    portList(`${edge.from}|${back ? "left" : "right"}`).push({ key: `${edge.key}|out`, sort: centreOf(drawn[0] ?? edge.to) });
+    portList(`${edge.to}|${back ? "right" : "left"}`).push({ key: `${edge.key}|in`, sort: centreOf(drawn.at(-1) ?? edge.from) });
   }
   const portY = new Map();
   for (const [key, list] of ports) {
     const id = key.slice(0, key.lastIndexOf("|"));
-    const side = key.slice(key.lastIndexOf("|") + 1);
     list.sort((a, b) => a.sort - b.sort);
     const step = list.length > 1 ? Math.min(PORT_STEP, PORT_SPAN / (list.length - 1)) : 0;
     list.forEach((entry, i) => {
-      portY.set(`${entry.key}|${side}`, top.get(id) + CARD_H / 2 + step * (i - (list.length - 1) / 2));
+      portY.set(entry.key, top.get(id) + CARD_H / 2 + step * (i - (list.length - 1) / 2));
     });
   }
 
   const routes = valid.map((edge) => {
     const chain = dummyChain.get(edge.key);
-    const drawn = reversed.has(edge.key) ? [...chain].reverse() : chain;
+    const back = reversed.has(edge.key);
+    const drawn = back ? [...chain].reverse() : chain;
     const points = [
-      { x: columnX(edge.from) + CARD_W, y: portY.get(`${edge.key}|out`) },
+      { x: back ? columnX(edge.from) : columnX(edge.from) + CARD_W, y: portY.get(`${edge.key}|out`) },
       ...drawn.map((id) => ({ x: columnX(id) + CARD_W / 2, y: top.get(id) + LANE_H / 2 })),
-      { x: columnX(edge.to), y: portY.get(`${edge.key}|in`) },
+      { x: back ? columnX(edge.to) + CARD_W : columnX(edge.to), y: portY.get(`${edge.key}|in`) },
     ];
     let d = `M${points[0].x} ${points[0].y}`;
     for (let i = 1; i < points.length; i += 1) {
@@ -868,8 +870,9 @@ function installStyles() {
     .ap-minimap .mm-view{fill:none;stroke:var(--ap-accent);stroke-width:1.5}
     .ap-drawer{position:absolute;top:0;right:0;bottom:0;z-index:3;width:var(--ap-drawer-w);max-width:100%;display:flex;flex-direction:column;
       background:var(--ap-surface);border-left:1px solid var(--ap-border);box-shadow:-4px 0 16px var(--ap-shadow);
-      transform:translateX(102%);transition:transform var(--ap-motion) ease}
+      transform:translateX(102%);transition:transform var(--ap-motion) ease,visibility var(--ap-motion)}
     .ap-drawer[data-open=true]{transform:translateX(0)}
+    .ap-drawer[data-open=false]{visibility:hidden}
     .ap-drawer-head{display:flex;align-items:flex-start;gap:8px;padding:14px 16px 10px;border-bottom:1px solid var(--ap-border-subtle)}
     .ap-drawer-titles{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
     .ap-drawer-meta{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ap-muted)}
@@ -1669,6 +1672,7 @@ function createView(ui, { onSelect }) {
       apply();
     },
     fit(duration = TWEEN_FRAME_MS) {
+      if (!view.model) return;
       const box = visibleRect();
       const { layout } = view.model;
       const scale = clamp(

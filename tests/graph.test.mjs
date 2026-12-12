@@ -235,6 +235,28 @@ test("分层布局：空输入给出空结果，简单链不成环", () => {
   assert.equal(layout.cycles, 0);
 });
 
+test("分层布局：回边从源卡片左侧出、从目标卡片右侧入，连线不穿过卡片", () => {
+  const layout = layoutGraph(["a", "b"], [
+    { key: "derive:a->b", type: "derive", from: "a", to: "b", label: null },
+    { key: "derive:b->a", type: "derive", from: "b", to: "a", label: null },
+  ]);
+  assert.ok(layout.cycles >= 1);
+  for (const route of layout.routes) {
+    const from = layout.positions.get(route.from);
+    const to = layout.positions.get(route.to);
+    const numbers = route.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    const start = numbers[0];
+    const end = numbers.at(-2);
+    if (from.x < to.x) {
+      assert.ok(start > from.x, `${route.key} 应从源卡片右侧出`);
+      assert.equal(end, to.x, `${route.key} 应从目标卡片左侧入`);
+    } else {
+      assert.equal(start, from.x, `${route.key} 回边应从源卡片左侧出`);
+      assert.ok(end > to.x && end < from.x, `${route.key} 回边应从目标卡片右侧入`);
+    }
+  }
+});
+
 test("空输入得到零计数的空图", () => {
   const graph = buildGraph({ nodes: [], numbering: createNumbering() });
   assert.deepEqual(graph.nodes, []);
