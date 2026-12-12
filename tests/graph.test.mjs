@@ -113,6 +113,16 @@ test("节点状态：预算耗尽与已暂停由 status_reason 覆盖，未知�
   assert.deepEqual(nodeStatusView("mystery"), { group: "stopped", label: "mystery", icon: "pause", raw: "mystery" });
 });
 
+test("节点状态：宿主 nodeStatuses 的每个值都有中文徽章文字，不落到未知兜底", () => {
+  // 与宿主 mcpsidecar/attackpath/common.go 的 nodeStatuses 一致。
+  const hostStatuses = ["pending", "idle", "waiting", "running", "blocked", "done", "vuln", "not-found", "skipped", "failed", "cancelled", "completed", "closed", "stopped"];
+  for (const status of hostStatuses) {
+    assert.notEqual(nodeStatusView(status).label, status, `${status} 应归到分组`);
+  }
+  assert.deepEqual(nodeStatusView("pending"), { group: "running", label: "待开始", icon: "ring", raw: "pending" });
+  assert.deepEqual(nodeStatusView("vuln"), { group: "done", label: "有漏洞", icon: "check", raw: "vuln" });
+});
+
 test("子 Agent 状态表：已知值给出中文与色调，未知值中性显示原值", () => {
   assert.deepEqual(subagentStatusView("waiting"), { label: "等待运行", tone: "warning", form: "soft" });
   assert.deepEqual(subagentStatusView("mystery"), { label: "mystery", tone: "neutral", form: "soft" });

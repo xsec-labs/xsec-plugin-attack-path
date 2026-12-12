@@ -75,13 +75,16 @@ const STATUS_GROUPS = {
   stopped: { label: "已暂停", tone: "neutral", form: "soft" },
   budget: { label: "预算耗尽", tone: "warning", form: "solid" },
 };
-// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。
+// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。取值与宿主 attackpath 的 nodeStatuses（common.go）一致：
+// pending 是创建后尚未开始的节点，与 idle 同为静止圆环；vuln 是带发现的已完成节点，归完成组。
 const NODE_STATUSES = {
   running: ["running", "运行中", "spinner"],
   idle: ["running", "空闲", "ring"],
+  pending: ["running", "待开始", "ring"],
   done: ["done", "已完成", "check"],
   completed: ["done", "已完成", "check"],
   closed: ["done", "已关闭", "check"],
+  vuln: ["done", "有漏洞", "check"],
   failed: ["failed", "失败", "cross"],
   "not-found": ["failed", "未发现", "cross"],
   blocked: ["blocked", "阻塞", "block"],

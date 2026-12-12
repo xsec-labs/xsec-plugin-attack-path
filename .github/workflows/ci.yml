@@ -2,8 +2,7 @@ name: Plugin source validation
 
 on:
   push:
-    # claude/artex-frontend 的推送运行 CI，PR 的检查才能挂在它的提交上（base 为功能分支，pull_request 不触发）。
-    branches: [main, beta, claude/artex-frontend]
+    branches: [main, beta]
   pull_request:
     branches: [main, beta]
 

@@ -93,7 +93,7 @@ const FIXTURE = {
     },
     { id: "smb", parentId: "kerb", title: "SMB 签名未启用", nodeType: "vuln", status: "completed", priority: 7 },
     { id: "evidence", parentId: "kerb", title: "导出证据并脱敏", nodeType: "fact", status: "blocked", priority: 2, subagentId: "s-evidence" },
-    { id: "custom", parentId: "enum", title: "自定义状态的节点", nodeType: "hint", status: "pending", subagentId: "s-custom" },
+    { id: "custom", parentId: "enum", title: "自定义状态的节点", nodeType: "hint", status: "custom_state_unbounded", subagentId: "s-custom" },
     { id: "gone", parentId: "enum", title: "未找到的共享", nodeType: "summary", status: "not-found", priority: 1 },
   ],
   subagents: [
