@@ -10,6 +10,7 @@ import {
   readAttackPathNodes,
   readEdges,
   readFindings,
+  readOperations,
   readSubagents,
   subagentStatusView,
 } from "../com.xsec.desktop/frontend/index.js";
@@ -238,8 +239,10 @@ test("图模型：编号、类型与状态分组，计数与节点数一致", ()
   assert.equal(Object.values(graph.counts.types).reduce((sum, count) => sum + count, 0), graph.nodes.length);
 });
 
-test("读取接口：边与发现按宿主形状读取，发现按节点键归属，缺失时为空", () => {
+test("读取接口：边、发现与操作按宿主形状读取，发现按节点键归属，缺失时为空", () => {
   assert.deepEqual(readEdges(undefined), []);
+  assert.deepEqual(readOperations(undefined), []);
+  assert.deepEqual(readOperations({ operations: [{ operationId: "op-1" }] }), [{ operationId: "op-1" }]);
   assert.deepEqual(readFindings({}), []);
   assert.deepEqual(readFindings({ findingsByNode: { a: [{ id: "f-1", title: "x", severity: "high" }] } }), [
     { id: "f-1", title: "x", severity: "high", nodeId: "a" },
