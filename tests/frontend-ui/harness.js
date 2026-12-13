@@ -67,7 +67,7 @@ const THEMES = {
   },
 };
 
-// 固定数据覆盖：根节点与四类以上节点类型、超长标题、各状态分组、预算耗尽与暂停（由子 Agent 状态原因给出）、
+// 固定数据覆盖：根节点与四类以上节点类型、超长标题、各状态分组、子 Agent 状态原因（原样显示）、
 // 一条环（派生边 kerb→evidence 与意图链 evidence→kerb）、四类连线（prove 带自定义标签）、带等级的发现、一个待恢复操作。
 const FIXTURE = {
   nodes: [
@@ -101,8 +101,8 @@ const FIXTURE = {
   subagents: [
     { id: "s-enum", role: "枚举", status: "completed", node_id: "enum" },
     { id: "s-kerb", role: "验证", status: "running", node_id: "kerb" },
-    { id: "s-evidence", role: "证据", status: "waiting", node_id: "evidence", status_reason: "budget_exhausted" },
-    { id: "s-custom", role: "自定义", status: "some_custom_status_that_is_very_long_and_unbounded", node_id: "custom", status_reason: "paused" },
+    { id: "s-evidence", role: "证据", status: "waiting", node_id: "evidence", status_reason: "rate_limited" },
+    { id: "s-custom", role: "自定义", status: "some_custom_status_that_is_very_long_and_unbounded", node_id: "custom" },
   ],
   edges: [
     { type: "produce", fromId: "enum", toId: "kerb", label: null, createdAt: 0 },
