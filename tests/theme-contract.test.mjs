@@ -15,7 +15,7 @@ const HOST_THEME_TOKENS = new Set([
   "bg-subtle",
   "border-default",
   "border-subtle",
-  // 分类色取自宿主 theme.Derived.Category；宿主侧注入尚未接入，见 PR 描述。
+  // 分类色由宿主注入（theme.Derived.Category），前端见下方“分类色”用例。
   "category-pink",
   "category-teal",
   "category-violet",
@@ -59,6 +59,13 @@ test("前端只引用宿主推送的 --xsec-* 主题 token", () => {
   const used = new Set([...frontend.matchAll(/var\(--xsec-([a-z0-9-]+)/gu)].map((match) => match[1]));
   assert.ok(used.size > 0, "前端应当使用宿主主题 token");
   assert.deepEqual([...used].filter((token) => !HOST_THEME_TOKENS.has(token)), []);
+});
+
+test("分类色读取宿主注入的 --xsec-category-*，缺失时回退到本地色", () => {
+  for (const name of ["violet", "teal", "pink"]) {
+    assert.match(frontend, new RegExp(`--ap-${name}:var\\(--xsec-category-${name},var\\(--ap-d-${name}\\)\\)`, "u"), name);
+    assert.match(frontend, new RegExp(`--ap-d-${name}:#[0-9a-f]{6}`, "iu"), `${name} 应有本地兜底色`);
+  }
 });
 
 test("字体只用系统字体栈，不引用宿主没有推送的字体 token", () => {
