@@ -184,6 +184,18 @@ test("编号优先采用宿主 seq：未编号节点接在同类型最大号之�
   assert.equal(single.nodes[0].label, "T-002");
 });
 
+test("刷新时宿主新分配的编号若与已缓存的兜底编号相同，兜底节点让出并重新取号", () => {
+  // 实时刷新沿用同一个 numbering 实例：第一次渲染时 g0 还没有宿主编号，取得 T-001。
+  const numbering = createNumbering();
+  const first = buildGraph({ nodes: [node({ id: "g0", nodeType: "goal" })], numbering });
+  assert.equal(first.nodes[0].label, "T-001");
+  const second = buildGraph({
+    nodes: [node({ id: "g0", nodeType: "goal" }), node({ id: "g1", nodeType: "goal", seq: 1 })],
+    numbering,
+  });
+  assert.deepEqual(Object.fromEntries(second.nodes.map((view) => [view.id, view.label])), { g0: "T-002", g1: "T-001" });
+});
+
 test("图模型：派生边来自 parentId，其它边只接受合法且两端已知的记录", () => {
   const graph = buildGraph({ nodes: NODES, subagents: SUBAGENTS, edges: EDGES, findings: FINDINGS, numbering: createNumbering() });
   const byId = new Map(graph.nodes.map((view) => [view.id, view]));

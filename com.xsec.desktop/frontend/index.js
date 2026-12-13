@@ -365,14 +365,20 @@ export function subagentStatusView(status, statusReason = null) {
 // ---- 编号：宿主 seq（>0）即编号；未编号的节点按类型前缀兜底计数，接在已登记的最大号之后，同一 assignment 内保持原编号。
 
 export function createNumbering() {
-  const labels = new Map();
+  const labels = new Map(); // 兜底节点 id -> 兜底编号
+  const owners = new Map(); // 兜底编号 -> 兜底节点 id
   const counters = new Map();
   const format = (prefix, number) => `${prefix}-${String(number).padStart(3, "0")}`;
   return {
-    // 先登记宿主编号，使兜底编号不与之重复；登记只抬高计数，不会降低。
+    // 先登记宿主编号：登记只抬高计数，不会降低；若已有兜底节点占用同一编号（上一次刷新时取的号），它让出编号，下次取号时重新分配。
     reserve(type, seq) {
       const prefix = NODE_TYPES[type].prefix;
       counters.set(prefix, Math.max(counters.get(prefix) ?? 0, seq));
+      const label = format(prefix, seq);
+      if (owners.has(label)) {
+        labels.delete(owners.get(label));
+        owners.delete(label);
+      }
     },
     labelFor(id, type, seq = 0) {
       const prefix = NODE_TYPES[type].prefix;
@@ -380,7 +386,9 @@ export function createNumbering() {
       if (!labels.has(id)) {
         const next = (counters.get(prefix) ?? 0) + 1;
         counters.set(prefix, next);
-        labels.set(id, format(prefix, next));
+        const label = format(prefix, next);
+        labels.set(id, label);
+        owners.set(label, id);
       }
       return labels.get(id);
     },
