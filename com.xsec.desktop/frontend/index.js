@@ -75,7 +75,7 @@ const STATUS_GROUPS = {
   skipped: { label: "跳过", tone: "neutral", form: "outline" },
   cancelled: { label: "取消", tone: "neutral", form: "outline" },
 };
-// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。取值与宿主 attackpath 的 nodeStatuses（common.go）一致；不在表内的值（含宿主仍可能写入的 stopped）原样显示，归入跳过分组：
+// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。取值与宿主 attackpath 的 nodeStatuses（common.go）一致；不在表内的值原样显示，归入跳过分组：
 // pending 是创建后尚未开始的节点，与 idle 同为静止圆环；vuln 是带发现的已完成节点，归完成组。
 const NODE_STATUSES = {
   running: ["running", "运行中", "spinner"],
@@ -91,6 +91,7 @@ const NODE_STATUSES = {
   waiting: ["blocked", "等待中", "clock"],
   skipped: ["skipped", "已跳过", "skip"],
   cancelled: ["cancelled", "已取消", "slash"],
+  stopped: ["cancelled", "已停止", "slash"],
 };
 const SEVERITIES = {
   critical: { label: "严重", tone: "danger", form: "solid" },

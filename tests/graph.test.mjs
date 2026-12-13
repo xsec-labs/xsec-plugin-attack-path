@@ -119,16 +119,20 @@ test("优先级 0–9 映射为 P<n> 与三档配色，越界或非整数为空"
   for (const value of [null, -1, 10, 2.5, "5"]) assert.equal(priorityView(value), null);
 });
 
-test("节点状态：未知值与已移除的 stopped 原样显示，归入跳过分组", () => {
+test("节点状态：未知值原样显示并归入跳过分组", () => {
   assert.equal(nodeStatusView("running").group, "running");
   assert.equal(nodeStatusView("NOT-FOUND").group, "failed");
   assert.deepEqual(nodeStatusView("mystery"), { group: "skipped", label: "mystery", icon: "ring", raw: "mystery" });
-  assert.deepEqual(nodeStatusView("stopped"), { group: "skipped", label: "stopped", icon: "ring", raw: "stopped" });
 });
 
-test("节点状态：宿主 nodeStatuses 的每个值（stopped 除外）都有中文徽章文字，不落到未知兜底", () => {
-  // 宿主 go/internal/mcpsidecar/attackpath/common.go 的 nodeStatuses 中，除 stopped 外的每个值都应有中文徽章文字。
-  const hostStatuses = ["pending", "idle", "waiting", "running", "blocked", "done", "vuln", "not-found", "skipped", "failed", "cancelled", "completed", "closed"];
+test("节点状态：stopped 有中文标签「已停止」，落在取消分组（与已取消同组）", () => {
+  assert.deepEqual(nodeStatusView("stopped"), { group: "cancelled", label: "已停止", icon: "slash", raw: "stopped" });
+  assert.equal(nodeStatusView("stopped").group, nodeStatusView("cancelled").group);
+});
+
+test("节点状态：宿主 nodeStatuses 的 14 个值都有中文徽章文字，不落到未知兜底", () => {
+  // 宿主 go/internal/mcpsidecar/attackpath/common.go 的 nodeStatuses 共 14 个合法值。
+  const hostStatuses = ["pending", "idle", "waiting", "running", "blocked", "done", "vuln", "not-found", "skipped", "failed", "cancelled", "completed", "closed", "stopped"];
   for (const status of hostStatuses) {
     assert.notEqual(nodeStatusView(status).label, status, `${status} 应归到分组`);
   }
