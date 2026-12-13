@@ -307,6 +307,11 @@ export function readFindings(payload) {
   );
 }
 
+// 操作：{operations: [operation...]}；读取失败时由 readOptional 退回空集，图照常显示，只缺操作条。
+export function readOperations(payload) {
+  return Array.isArray(payload?.operations) ? payload.operations : [];
+}
+
 // ---- 视图状态：优先级、严重度、节点状态。
 
 export function priorityView(priority) {
@@ -901,7 +906,7 @@ function installStyles() {
     .ap-target{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ap-text);font-size:12px}
     .ap-conclusion{padding:8px 10px;border-left:3px solid var(--tone,var(--ap-border));border-radius:0 6px 6px 0;background:var(--ap-hover);white-space:pre-wrap;overflow-wrap:anywhere}
     .ap-subcard{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--ap-border-subtle);border-radius:var(--ap-radius-control)}
-    .ap-btn.ap-btn-primary,.ap-btn.ap-btn-primary:hover{background:var(--ap-accent);border-color:var(--ap-accent);color:var(--ap-on-accent)}
+    .ap-btn.ap-btn-primary,.ap-btn.ap-btn-primary:hover{background:var(--xsec-text-accent,var(--ap-accent));border-color:var(--xsec-text-accent,var(--ap-accent));color:var(--ap-on-accent)}
     .ap-btn.ap-btn-primary:hover{opacity:.9}
     .ap-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-height:28px;margin:0;padding:0 4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left}
     .ap-link{cursor:pointer}
@@ -1940,7 +1945,7 @@ function createController(host) {
   };
 
 
-  // 边与发现是增强数据：读取失败（宿主尚未提供该方法等）时记录告警并退回空集，节点仍正常显示。
+  // 操作、边与发现是增强数据：读取失败（宿主尚未提供该方法等）时记录告警并退回空集，节点仍正常显示。
   const readOptional = async (method, read) => {
     try {
       return read(await host.request(method, {}));
@@ -1956,17 +1961,17 @@ function createController(host) {
     const generation = ++requestGeneration;
     let succeeded = false;
     try {
-      const [treeResult, subagentResult, operationResult, edgeRows, findingRows] = await Promise.all([
+      const [treeResult, subagentResult, operationRows, edgeRows, findingRows] = await Promise.all([
         host.request(TREE_METHOD, {}),
         host.request(SUBAGENTS_METHOD, {}),
-        host.request(OPERATIONS_METHOD, {}),
+        readOptional(OPERATIONS_METHOD, readOperations),
         readOptional(EDGES_METHOD, readEdges),
         readOptional(FINDINGS_METHOD, readFindings),
       ]);
       if (disposed || generation !== requestGeneration) return;
       nodes = readAttackPathNodes(treeResult);
       subagents = readSubagents(subagentResult);
-      operations = Array.isArray(operationResult?.operations) ? operationResult.operations : [];
+      operations = operationRows;
       edges = edgeRows;
       findings = findingRows;
       loaded = true;

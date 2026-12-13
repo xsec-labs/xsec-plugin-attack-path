@@ -134,12 +134,14 @@ const OTHER = {
 };
 const EMPTY = { nodes: [], subagents: [], operations: [], edges: [], findingsByNode: {} };
 // edges-fail：节点与 FIXTURE 相同，但宿主没有 edges.list 与 findings.by-node 两个方法（旧宿主）。
-const DATA = { full: FIXTURE, "edges-fail": FIXTURE, other: OTHER, empty: EMPTY, error: EMPTY, unbound: EMPTY };
+// ops-fail：节点、边与发现都与 FIXTURE 相同，但宿主没有 operations.list 方法；图应照常渲染，只缺操作数据。
+const DATA = { full: FIXTURE, "edges-fail": FIXTURE, "ops-fail": FIXTURE, other: OTHER, empty: EMPTY, error: EMPTY, unbound: EMPTY };
 const SCENARIOS = new Set(Object.keys(DATA));
-const WITH_NODES = new Set(["full", "edges-fail", "other"]);
+const WITH_NODES = new Set(["full", "edges-fail", "ops-fail", "other"]);
 const TREE_METHOD = "xsec.attack-path.tree.list";
 const EDGES_METHOD = "xsec.attack-path.edges.list";
 const FINDINGS_METHOD = "xsec.attack-path.findings.by-node";
+const OPERATIONS_METHOD = "xsec.attack-path.operations.list";
 let current = null;
 let hostScenario = "full";
 let controller = null;
@@ -164,7 +166,7 @@ function expectedBackground() {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-// 宿主桩按 hostScenario 取数据；edges-fail 模拟旧宿主：edges.list 与 findings.by-node 调用即失败。
+// 宿主桩按 hostScenario 取数据；edges-fail 模拟旧宿主：edges.list 与 findings.by-node 调用即失败；ops-fail：operations.list 调用即失败。
 function createHost() {
   // 每次请求都按当前 hostScenario 取数据，切换任务后宿主才会返回另一任务的内容。
   const answersFor = (data) => ({
@@ -172,7 +174,7 @@ function createHost() {
       content: [{ type: "text", text: JSON.stringify({ items: data.nodes }) }],
     },
     "xsec.attack-path.subagents.list": { subagents: data.subagents },
-    "xsec.attack-path.operations.list": { operations: data.operations },
+    [OPERATIONS_METHOD]: { operations: data.operations },
     [EDGES_METHOD]: { edges: data.edges },
     [FINDINGS_METHOD]: { findingsByNode: data.findingsByNode },
   });
@@ -183,6 +185,9 @@ function createHost() {
       if (!(method in answers)) throw new Error(`未预期的宿主方法：${method}`);
       if (hostScenario === "error" && method === TREE_METHOD) throw new Error("宿主连接已断开");
       if (hostScenario === "edges-fail" && (method === EDGES_METHOD || method === FINDINGS_METHOD)) {
+        throw new Error(`宿主未提供方法：${method}`);
+      }
+      if (hostScenario === "ops-fail" && method === OPERATIONS_METHOD) {
         throw new Error(`宿主未提供方法：${method}`);
       }
       return answers[method];
@@ -197,6 +202,7 @@ function createHost() {
 const READY_CARD = {
   full: '.ap-card[data-id="root"]',
   "edges-fail": '.ap-card[data-id="root"]',
+  "ops-fail": '.ap-card[data-id="root"]',
   other: '.ap-card[data-id="b-leaf"]',
 };
 

@@ -94,3 +94,13 @@ test("每个 color-mix() 都在 @supports 判断之内，旧 WebView 走纯色�
   const outside = uses.filter((index) => !allowed.some(([start, end]) => index >= start && index <= end));
   assert.deepEqual(outside, []);
 });
+
+test("实心主按钮的底色用宿主的 --xsec-text-accent（实心 Primary），字色用 --xsec-on-accent", () => {
+  // --xsec-accent 是文字与焦点用的强调色，不是实心底色；底色与字色要和宿主配成一对。
+  const rule = frontend.match(/\.ap-btn\.ap-btn-primary,\.ap-btn\.ap-btn-primary:hover\{([^}]*)\}/u);
+  assert.ok(rule, "应当存在实心主按钮的样式");
+  assert.match(rule[1], /background:var\(--xsec-text-accent,var\(--ap-accent\)\)/u);
+  assert.match(rule[1], /border-color:var\(--xsec-text-accent,var\(--ap-accent\)\)/u);
+  assert.match(rule[1], /color:var\(--ap-on-accent\)/u);
+  assert.match(frontend, /--ap-on-accent:var\(--xsec-on-accent,/u);
+});

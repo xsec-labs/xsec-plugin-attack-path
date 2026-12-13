@@ -342,6 +342,28 @@ async function main() {
       finish(label, problems, `派生边 ${graph.edges.length}`);
     }
 
+    // 操作读取失败（旧宿主没有 operations.list）：节点、边与发现照常显示，只缺操作数据，操作条隐藏，不显示「攻击路径暂时不可用」。
+    for (const theme of THEMES) {
+      const label = `${theme} 1440px 操作读取失败`;
+      await open(theme);
+      const graph = await evaluate(
+        cdp,
+        `window.__attackPath.start(${q(theme)}, "ops-fail").then(() => ({
+          ...${GRAPH_STATE},
+          opsHidden: document.querySelector(".ap-ops").hidden,
+          emptyVisible: !document.querySelector(".ap-empty-state").hidden,
+        }))`,
+      );
+      const problems = [...consoleProblems()];
+      if (graph.cards.join() !== FIXTURE_IDS.join()) {
+        problems.push(`卡片应为 ${FIXTURE_IDS.join("、")}，实际 ${graph.cards.join("、")}`);
+      }
+      if (graph.edges.length !== 11) problems.push(`应画出全部 11 条边，实际 ${graph.edges.length} 条`);
+      if (!graph.opsHidden) problems.push("没有操作数据时不应显示操作条");
+      if (graph.emptyVisible) problems.push("只是操作读取失败，不应显示空态「攻击路径暂时不可用」");
+      finish(label, problems, `卡片 ${graph.cards.length}，边 ${graph.edges.length}`);
+    }
+
     // 切换任务：加载期间旧卡片、旧边与旧徽标必须已经移除；切换完成后只剩新任务的内容；切到未绑定任务后空态干净。
     for (const theme of THEMES) {
       const label = `${theme} 1440px 切换任务不残留`;
