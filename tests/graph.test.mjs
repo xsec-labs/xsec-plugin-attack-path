@@ -19,6 +19,7 @@ const mcpJson = (payload) => ({ content: [{ type: "text", text: JSON.stringify(p
 // 与 readAttackPathNodes 的输出同形，供 buildGraph 直接使用。
 const node = (fields) => ({
   nodeType: null,
+  seq: 0,
   priority: null,
   status: "done",
   target: null,
@@ -72,6 +73,22 @@ test("MCP 节点适配：兼容 snake_case 与 camelCase，丢弃非法优先级
   assert.equal(goal.nodeType, null);
   assert.equal(goal.priority, null);
   assert.equal(goal.parentId, "root");
+});
+
+test("MCP 节点适配：seq 只接受正整数，0、负数、小数、缺失或没有 nodeType 都视为未编号", () => {
+  const [a, b, c, d, e, f] = readAttackPathNodes(
+    mcpJson({
+      items: [
+        { id: "a", title: "A", nodeType: "goal", seq: 3 },
+        { id: "b", title: "B", nodeType: "goal", seq: 0 },
+        { id: "c", title: "C", nodeType: "goal" },
+        { id: "d", title: "D", nodeType: "goal", seq: 1.5 },
+        { id: "e", title: "E", nodeType: "goal", seq: -2 },
+        { id: "f", title: "F", seq: 4 },
+      ],
+    }),
+  );
+  assert.deepEqual([a.seq, b.seq, c.seq, d.seq, e.seq, f.seq], [3, 0, 0, 0, 0, 0]);
 });
 
 test("MCP 返回无效结构时抛出可读错误", () => {
@@ -142,6 +159,31 @@ test("编号按类型前缀计数，同一节点保持原编号", () => {
   assert.equal(numbering.labelFor("a", "goal"), "T-001");
 });
 
+test("编号优先采用宿主 seq：未编号节点接在同类型最大号之后，与宿主编号不重复", () => {
+  const graph = buildGraph({
+    nodes: [
+      node({ id: "u", title: "未编号", nodeType: "goal" }),
+      node({ id: "g2", title: "二号", nodeType: "goal", seq: 2 }),
+      node({ id: "g0", title: "零号", nodeType: "goal", seq: 0 }),
+      node({ id: "i1", title: "意图一", nodeType: "intent", seq: 1 }),
+      node({ id: "i12", title: "意图十二", nodeType: "intent", seq: 12 }),
+      node({ id: "i0", title: "未编号意图", nodeType: "intent" }),
+    ],
+    numbering: createNumbering(),
+  });
+  assert.deepEqual(Object.fromEntries(graph.nodes.map((view) => [view.id, view.label])), {
+    u: "T-003",
+    g2: "T-002",
+    g0: "T-004",
+    i1: "I-001",
+    i12: "I-012",
+    i0: "I-013",
+  });
+  // 宿主编号不依赖列表顺序，也不受其它节点影响。
+  const single = buildGraph({ nodes: [node({ id: "only", nodeType: "goal", seq: 2 })], numbering: createNumbering() });
+  assert.equal(single.nodes[0].label, "T-002");
+});
+
 test("图模型：派生边来自 parentId，其它边只接受合法且两端已知的记录", () => {
   const graph = buildGraph({ nodes: NODES, subagents: SUBAGENTS, edges: EDGES, findings: FINDINGS, numbering: createNumbering() });
   const byId = new Map(graph.nodes.map((view) => [view.id, view]));
@@ -196,7 +238,7 @@ test("读取接口：边与发现按宿主形状读取，发现按节点键归�
   assert.deepEqual(readFindings({ findingsByNode: { a: [{ id: "f-1", title: "x", severity: "high" }] } }), [
     { id: "f-1", title: "x", severity: "high", nodeId: "a" },
   ]);
-  const base = { parentId: null, priority: null, target: null, brief: null, conclusion: null, subagentId: null };
+  const base = { parentId: null, seq: 0, priority: null, target: null, brief: null, conclusion: null, subagentId: null };
   const graph = buildGraph({
     nodes: [
       { ...base, id: "a", title: "A", nodeType: "fact", status: "done" },

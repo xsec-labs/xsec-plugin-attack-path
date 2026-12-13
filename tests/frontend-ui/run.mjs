@@ -515,6 +515,22 @@ async function main() {
         `Safari 捏合以累计 scale 的增量缩放并以指针为焦点（${pinchStart.scale.toFixed(3)} → ${pinchEnd.scale.toFixed(3)}），阻止页面缩放`,
       );
 
+      // 无效的 scale（0、NaN）既不缩放，也不写入基准值：随后的 0.9 仍相对手势开始时的 1 缩放。
+      const invalidStart = await evaluate(cdp, CANVAS_STATE);
+      const invalidCancelled = [
+        !(await gesture("gesturestart", 1)),
+        !(await gesture("gesturechange", 0)),
+        !(await gesture("gesturechange", Number.NaN)),
+        !(await gesture("gesturechange", 0.9)),
+        !(await gesture("gestureend", 0.9)),
+      ];
+      await delay(60);
+      const invalidEnd = await evaluate(cdp, CANVAS_STATE);
+      check(
+        invalidCancelled.every(Boolean) && Math.abs(invalidEnd.scale / invalidStart.scale - 0.9) < 1e-3,
+        `无效 scale（0、NaN）不缩放也不污染基准值，之后的 0.9 按 1 → 0.9 缩放（${invalidStart.scale.toFixed(3)} → ${invalidEnd.scale.toFixed(3)}）`,
+      );
+
       const center = await evaluate(cdp, cardCenter("root"));
       await clickAt(cdp, center.x, center.y);
       await delay(350);

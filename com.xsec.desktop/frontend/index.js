@@ -245,10 +245,13 @@ function normalizeAttackPathNode(item) {
   const id = requiredText(item?.id, "节点 ID");
   const title = requiredText(item?.title, "节点标题");
   const rawType = item.nodeType ?? item.node_type;
+  const nodeType = hasOwn(NODE_TYPES, rawType) ? rawType : null;
   return {
     id,
     title,
-    nodeType: hasOwn(NODE_TYPES, rawType) ? rawType : null,
+    nodeType,
+    // seq 是宿主按 nodeType 计的编号（从 1 起）；0、负数、小数或缺失都表示未编号。没有 nodeType 时无法归属到某个计数，同样视为未编号。
+    seq: nodeType !== null && Number.isInteger(item.seq) && item.seq > 0 ? item.seq : 0,
     priority: Number.isInteger(item.priority) && item.priority >= 0 && item.priority <= 9 ? item.priority : null,
     status: textOrNull(item.status) ?? "",
     target: textOrNull(item.target),
@@ -359,18 +362,25 @@ export function subagentStatusView(status, statusReason = null) {
     : { label: status || "未知状态", tone: "neutral", form: "soft" };
 }
 
-// ---- 编号：按类型前缀计数，同一 assignment 内已编号的节点保持原编号。
+// ---- 编号：宿主 seq（>0）即编号；未编号的节点按类型前缀兜底计数，接在已登记的最大号之后，同一 assignment 内保持原编号。
 
 export function createNumbering() {
   const labels = new Map();
   const counters = new Map();
+  const format = (prefix, number) => `${prefix}-${String(number).padStart(3, "0")}`;
   return {
-    labelFor(id, type) {
+    // 先登记宿主编号，使兜底编号不与之重复；登记只抬高计数，不会降低。
+    reserve(type, seq) {
+      const prefix = NODE_TYPES[type].prefix;
+      counters.set(prefix, Math.max(counters.get(prefix) ?? 0, seq));
+    },
+    labelFor(id, type, seq = 0) {
+      const prefix = NODE_TYPES[type].prefix;
+      if (seq > 0) return format(prefix, seq);
       if (!labels.has(id)) {
-        const prefix = NODE_TYPES[type].prefix;
         const next = (counters.get(prefix) ?? 0) + 1;
         counters.set(prefix, next);
-        labels.set(id, `${prefix}-${String(next).padStart(3, "0")}`);
+        labels.set(id, format(prefix, next));
       }
       return labels.get(id);
     },
@@ -405,6 +415,7 @@ export function buildGraph({ nodes, subagents = [], edges = [], findings = [], n
   const subById = new Map(subagents.map((row) => [row.id, row]));
   const subByNode = new Map();
   for (const row of subagents) if (row.nodeId && !subByNode.has(row.nodeId)) subByNode.set(row.nodeId, row);
+  for (const node of nodes) if (node.seq > 0) numbering.reserve(resolveNodeType(node, byId), node.seq);
 
   const findingsByNode = new Map();
   for (const raw of findings) {
@@ -421,7 +432,7 @@ export function buildGraph({ nodes, subagents = [], edges = [], findings = [], n
     const parentId = node.parentId && node.parentId !== node.id && byId.has(node.parentId) ? node.parentId : null;
     return {
       id: node.id,
-      label: numbering.labelFor(node.id, type),
+      label: numbering.labelFor(node.id, type, node.seq),
       type,
       title: node.title,
       brief: node.brief,
@@ -1587,8 +1598,10 @@ function createView(ui, { onSelect }) {
       return;
     }
     const factor = event.scale / gestureScale;
+    // 无效的 scale（0、NaN、缺失）既不缩放也不写入基准值：否则基准值会变成 0 或 NaN，之后每个增量都失效，直到下一次 gesturestart。
+    if (!Number.isFinite(factor) || factor <= 0) return;
     gestureScale = event.scale;
-    if (pinch || !Number.isFinite(factor) || factor <= 0) return;
+    if (pinch) return;
     const p = cursor ?? { x: ui.viewport.clientWidth / 2, y: ui.viewport.clientHeight / 2 };
     zoomAt(p.x, p.y, factor);
   };
