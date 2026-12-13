@@ -1946,9 +1946,10 @@ function createController(host) {
 
 
   // 操作、边与发现是增强数据：读取失败（宿主尚未提供该方法等）时记录告警并退回空集，节点仍正常显示。
-  const readOptional = async (method, read) => {
+  // request 在调用处直接写出 host.request(常量, {})，使静态校验能解析每个 RPC 方法名。
+  const readOptional = async (method, request, read) => {
     try {
-      return read(await host.request(method, {}));
+      return read(await request());
     } catch (error) {
       console.warn("attack_path.optional.unavailable", { method, message: error instanceof Error ? error.message : String(error) });
       return [];
@@ -1964,9 +1965,9 @@ function createController(host) {
       const [treeResult, subagentResult, operationRows, edgeRows, findingRows] = await Promise.all([
         host.request(TREE_METHOD, {}),
         host.request(SUBAGENTS_METHOD, {}),
-        readOptional(OPERATIONS_METHOD, readOperations),
-        readOptional(EDGES_METHOD, readEdges),
-        readOptional(FINDINGS_METHOD, readFindings),
+        readOptional(OPERATIONS_METHOD, () => host.request(OPERATIONS_METHOD, {}), readOperations),
+        readOptional(EDGES_METHOD, () => host.request(EDGES_METHOD, {}), readEdges),
+        readOptional(FINDINGS_METHOD, () => host.request(FINDINGS_METHOD, {}), readFindings),
       ]);
       if (disposed || generation !== requestGeneration) return;
       nodes = readAttackPathNodes(treeResult);
