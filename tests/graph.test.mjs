@@ -30,7 +30,7 @@ const node = (fields) => ({
   ...fields,
 });
 
-const SUBAGENTS = [{ id: "s-kerb", nodeId: "kerb", role: "攻击者", status: "running", statusReason: "budget_exhausted" }];
+const SUBAGENTS = [{ id: "s-kerb", nodeId: "kerb", role: "攻击者", status: "running", statusReason: "rate_limited" }];
 
 const FINDINGS = [
   { id: "f-1", title: "弱口令", severity: "low", nodeId: "kerb" },
@@ -102,11 +102,11 @@ test("子 Agent 行只保留有 id 的记录，字段兼容 snake_case", () => {
   assert.deepEqual(
     readSubagents({
       subagents: [
-        { id: "s-1", node_id: "kerb", role: "攻击者", status: "running", status_reason: "budget_exhausted" },
+        { id: "s-1", node_id: "kerb", role: "攻击者", status: "running", status_reason: "rate_limited" },
         { role: "没有 id" },
       ],
     }),
-    [{ id: "s-1", nodeId: "kerb", role: "攻击者", status: "running", statusReason: "budget_exhausted" }],
+    [{ id: "s-1", nodeId: "kerb", role: "攻击者", status: "running", statusReason: "rate_limited" }],
   );
   assert.deepEqual(readSubagents({}), []);
 });
@@ -119,21 +119,19 @@ test("优先级 0–9 映射为 P<n> 与三档配色，越界或非整数为空"
   for (const value of [null, -1, 10, 2.5, "5"]) assert.equal(priorityView(value), null);
 });
 
-test("节点状态：预算耗尽与已暂停由 status_reason 覆盖，未知值原样显示", () => {
+test("节点状态：未知值原样显示并归入跳过分组", () => {
   assert.equal(nodeStatusView("running").group, "running");
   assert.equal(nodeStatusView("NOT-FOUND").group, "failed");
-  assert.deepEqual(nodeStatusView("running", { statusReason: "budget_exhausted" }), {
-    group: "budget",
-    label: "预算耗尽",
-    icon: "gauge",
-    raw: "budget_exhausted",
-  });
-  assert.equal(nodeStatusView("running", { statusReason: "paused" }).label, "已暂停");
-  assert.deepEqual(nodeStatusView("mystery"), { group: "stopped", label: "mystery", icon: "pause", raw: "mystery" });
+  assert.deepEqual(nodeStatusView("mystery"), { group: "skipped", label: "mystery", icon: "ring", raw: "mystery" });
 });
 
-test("节点状态：宿主 nodeStatuses 的每个值都有中文徽章文字，不落到未知兜底", () => {
-  // 与宿主 mcpsidecar/attackpath/common.go 的 nodeStatuses 一致。
+test("节点状态：stopped 有中文标签「已停止」，落在取消分组（与已取消同组）", () => {
+  assert.deepEqual(nodeStatusView("stopped"), { group: "cancelled", label: "已停止", icon: "slash", raw: "stopped" });
+  assert.equal(nodeStatusView("stopped").group, nodeStatusView("cancelled").group);
+});
+
+test("节点状态：宿主 nodeStatuses 的 14 个值都有中文徽章文字，不落到未知兜底", () => {
+  // 宿主 go/internal/mcpsidecar/attackpath/common.go 的 nodeStatuses 共 14 个合法值。
   const hostStatuses = ["pending", "idle", "waiting", "running", "blocked", "done", "vuln", "not-found", "skipped", "failed", "cancelled", "completed", "closed", "stopped"];
   for (const status of hostStatuses) {
     assert.notEqual(nodeStatusView(status).label, status, `${status} 应归到分组`);
@@ -145,10 +143,6 @@ test("节点状态：宿主 nodeStatuses 的每个值都有中文徽章文字，
 test("子 Agent 状态表：已知值给出中文与色调，未知值中性显示原值", () => {
   assert.deepEqual(subagentStatusView("waiting"), { label: "等待运行", tone: "warning", form: "soft" });
   assert.deepEqual(subagentStatusView("mystery"), { label: "mystery", tone: "neutral", form: "soft" });
-});
-
-test("子 Agent 徽章：status_reason 为预算耗尽时用实底的预算耗尽形态", () => {
-  assert.deepEqual(subagentStatusView("blocked", "budget_exhausted"), { label: "预算耗尽", tone: "warning", form: "solid" });
 });
 
 test("编号按类型前缀计数，同一节点保持原编号", () => {
@@ -235,12 +229,12 @@ test("图模型：编号、类型与状态分组，计数与节点数一致", ()
       ["F-001", "fact"],
     ],
   );
-  assert.equal(byId.get("kerb").status.group, "budget");
-  assert.equal(byId.get("kerb").status.label, "预算耗尽");
+  assert.equal(byId.get("kerb").status.group, "running");
+  assert.equal(byId.get("kerb").status.label, "运行中");
   assert.equal(byId.get("enum").status.label, "等待中");
   assert.deepEqual(byId.get("enum").priority, { label: "P5", level: "medium", tone: "warning", bars: 2 });
   assert.equal(byId.get("root").priority.tone, "danger");
-  assert.deepEqual(graph.counts.groups, { running: 0, done: 1, failed: 1, blocked: 1, skipped: 0, cancelled: 0, stopped: 0, budget: 1 });
+  assert.deepEqual(graph.counts.groups, { running: 1, done: 1, failed: 1, blocked: 1, skipped: 0, cancelled: 0 });
   assert.equal(Object.values(graph.counts.types).reduce((sum, count) => sum + count, 0), graph.nodes.length);
 });
 

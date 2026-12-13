@@ -74,10 +74,8 @@ const STATUS_GROUPS = {
   blocked: { label: "阻塞", tone: "warning", form: "soft" },
   skipped: { label: "跳过", tone: "neutral", form: "outline" },
   cancelled: { label: "取消", tone: "neutral", form: "outline" },
-  stopped: { label: "已暂停", tone: "neutral", form: "soft" },
-  budget: { label: "预算耗尽", tone: "warning", form: "solid" },
 };
-// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。取值与宿主 attackpath 的 nodeStatuses（common.go）一致：
+// 节点状态原值 → [分组, 徽章文字, 图形]；比较时忽略大小写。取值与宿主 attackpath 的 nodeStatuses（common.go）一致；不在表内的值原样显示，归入跳过分组：
 // pending 是创建后尚未开始的节点，与 idle 同为静止圆环；vuln 是带发现的已完成节点，归完成组。
 const NODE_STATUSES = {
   running: ["running", "运行中", "spinner"],
@@ -93,13 +91,7 @@ const NODE_STATUSES = {
   waiting: ["blocked", "等待中", "clock"],
   skipped: ["skipped", "已跳过", "skip"],
   cancelled: ["cancelled", "已取消", "slash"],
-  stopped: ["stopped", "已暂停", "pause"],
-};
-// 预算耗尽、已暂停不是节点状态，由子 Agent 会话的 status_reason 映射得到（取值待宿主确认）。
-const REASON_STATUSES = {
-  "budget-exhausted": ["budget", "gauge"],
-  budget_exhausted: ["budget", "gauge"],
-  paused: ["stopped", "pause"],
+  stopped: ["cancelled", "已停止", "slash"],
 };
 const SEVERITIES = {
   critical: { label: "严重", tone: "danger", form: "solid" },
@@ -133,8 +125,6 @@ const ICONS = {
   block: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 12h8"],
   skip: ["M5 12h10", "M11 7l6 5-6 5", "M19 6v12"],
   slash: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M6 6l12 12"],
-  pause: ["M9 6v12", "M15 6v12"],
-  gauge: ["M4 16a8 8 0 1 1 16 0", "M12 16l3.5-4"],
   ring: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
   spinner: ["M21 12a9 9 0 1 1-6.2-8.6"],
   plus: ["M5 12h14", "M12 5v14"],
@@ -144,7 +134,6 @@ const ICONS = {
   close: ["M6 6l12 12", "M18 6L6 18"],
   chevron: ["M6 9l6 6 6-6"],
   fit: ["M4 9V4h5", "M20 9V4h-5", "M4 15v5h5", "M20 15v5h-5"],
-  copy: ["M9 9h10v11H9z", "M5 15V5h10"],
   warn: ["M12 9v4", "M12 17h.01", "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"],
 };
 
@@ -318,7 +307,7 @@ export function readFindings(payload) {
   );
 }
 
-// ---- 视图状态：优先级、严重度、节点状态（预算耗尽/已暂停来自子 Agent 的 status_reason）。
+// ---- 视图状态：优先级、严重度、节点状态。
 
 export function priorityView(priority) {
   if (!Number.isInteger(priority) || priority < 0 || priority > 9) return null;
@@ -337,26 +326,16 @@ function severityView(severity) {
 
 const severityRank = (severity) => (hasOwn(SEVERITIES, severity) ? SEVERITY_ORDER.indexOf(severity) : SEVERITY_ORDER.length);
 
-export function nodeStatusView(status, subagent = null) {
-  const reason = subagent?.statusReason ?? null;
-  if (hasOwn(REASON_STATUSES, reason)) {
-    const [group, icon] = REASON_STATUSES[reason];
-    return { group, label: STATUS_GROUPS[group].label, icon, raw: reason };
-  }
+export function nodeStatusView(status) {
   const key = status.toLowerCase();
   if (hasOwn(NODE_STATUSES, key)) {
     const [group, label, icon] = NODE_STATUSES[key];
     return { group, label, icon, raw: status };
   }
-  return { group: "stopped", label: status || "未知状态", icon: "pause", raw: status };
+  return { group: "skipped", label: status || "未知状态", icon: "ring", raw: status };
 }
 
-// 预算耗尽/已暂停写在子 Agent 的 status_reason 上，徽章与节点卡片用同一套形态。
-export function subagentStatusView(status, statusReason = null) {
-  if (hasOwn(REASON_STATUSES, statusReason)) {
-    const { label, tone, form } = STATUS_GROUPS[REASON_STATUSES[statusReason][0]];
-    return { label, tone, form };
-  }
+export function subagentStatusView(status) {
   return hasOwn(SUBAGENT_STATUSES, status)
     ? { label: SUBAGENT_STATUSES[status][0], tone: SUBAGENT_STATUSES[status][1], form: "soft" }
     : { label: status || "未知状态", tone: "neutral", form: "soft" };
@@ -448,7 +427,7 @@ export function buildGraph({ nodes, subagents = [], edges = [], findings = [], n
       conclusion: node.conclusion,
       parentId,
       priority: priorityView(node.priority),
-      status: nodeStatusView(node.status, subagent),
+      status: nodeStatusView(node.status),
       subagent,
       findings: linked,
       severity: linked[0] ? severityView(linked[0].severity) : null,
@@ -950,7 +929,7 @@ function installStyles() {
 const TYPE_TONE = { root: "accent", goal: "pink", intent: "violet", fact: "teal", vuln: "danger", hint: "warning", summary: "neutral" };
 const EDGE_TONE = { derive: "neutral", intent_chain: "violet", produce: "teal", prove: "danger" };
 const EDGE_SHAPE = { derive: "solid", intent_chain: "dashed", produce: "solid", prove: "dotted" };
-const GROUP_ICON = { running: "spinner", done: "check", failed: "cross", blocked: "block", skipped: "skip", cancelled: "slash", stopped: "pause", budget: "gauge" };
+const GROUP_ICON = { running: "spinner", done: "check", failed: "cross", blocked: "block", skipped: "skip", cancelled: "slash" };
 const PRIORITY_LEVEL_LABEL = { high: "高", medium: "中", low: "低" };
 
 const SHELL_HTML = `
@@ -1342,15 +1321,6 @@ function renderDrawer(ui, model, id, actions) {
     node.dataset.form = form;
     return node;
   };
-  const copyButton = (text) => {
-    const button = element("button", "ap-btn");
-    button.type = "button";
-    button.setAttribute("aria-label", "复制目标");
-    button.title = "复制目标";
-    button.append(icon("copy", 14));
-    button.addEventListener("click", () => actions.copy(text));
-    return button;
-  };
   const sections = [];
 
   const groupSpec = STATUS_GROUPS[view.status.group];
@@ -1364,7 +1334,7 @@ function renderDrawer(ui, model, id, actions) {
   sections.push(badgeRow);
 
   sections.push(section("目标", view.target
-    ? row(element("span", "ap-mono ap-target", view.target), copyButton(view.target))
+    ? row(element("span", "ap-mono ap-target", view.target))
     : element("p", "ap-muted", "未设置目标")));
   sections.push(section("简述", view.brief
     ? element("p", "", view.brief)
@@ -1386,7 +1356,7 @@ function renderDrawer(ui, model, id, actions) {
 
   const sub = view.subagent;
   if (sub) {
-    const st = subagentStatusView(sub.status, sub.statusReason);
+    const st = subagentStatusView(sub.status);
     const card = element("div", "ap-subcard");
     const open = element("button", "ap-btn ap-btn-primary", "打开子 Agent 详情");
     open.type = "button";
@@ -2023,7 +1993,7 @@ function createController(host) {
 
   const paint = () => {
     applyFocus(ui, model, { highlight, selected: selectedId });
-    renderDrawer(ui, model, selectedId, { openSubagent, select, copy: copyTarget });
+    renderDrawer(ui, model, selectedId, { openSubagent, select });
   };
 
   const render = () => {
@@ -2050,15 +2020,6 @@ function createController(host) {
       canvasView.fit(0);
     }
     paint();
-  };
-
-  const copyTarget = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showStatus("已复制目标");
-    } catch (error) {
-      showStatus(`无法复制目标：${error instanceof Error ? error.message : String(error)}`);
-    }
   };
 
   const select = (id, { center = false } = {}) => {
