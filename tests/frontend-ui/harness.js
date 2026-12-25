@@ -141,7 +141,7 @@ const WITH_NODES = new Set(["full", "edges-fail", "ops-fail", "other"]);
 const TREE_METHOD = "xsec.attack-path.tree.list";
 const EDGES_METHOD = "xsec.attack-path.edges.list";
 const FINDINGS_METHOD = "xsec.attack-path.findings.by-node";
-const OPERATIONS_METHOD = "xsec.attack-path.operations.list";
+const OPERATIONS_METHOD = "host.batch.status";
 let current = null;
 let hostScenario = "full";
 let controller = null;
@@ -173,7 +173,7 @@ function createHost() {
     "xsec.attack-path.tree.list": {
       content: [{ type: "text", text: JSON.stringify({ items: data.nodes }) }],
     },
-    "xsec.attack-path.subagents.list": { subagents: data.subagents },
+    "host.subagents.list": { subagents: data.subagents },
     [OPERATIONS_METHOD]: { operations: data.operations },
     [EDGES_METHOD]: { edges: data.edges },
     [FINDINGS_METHOD]: { findingsByNode: data.findingsByNode },
