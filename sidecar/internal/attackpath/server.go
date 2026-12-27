@@ -18,12 +18,12 @@ const (
 	serverName = "xsec-attack-path-mcp"
 	// Version is the sidecar version reported in the MCP initialize result. It follows the plugin's own
 	// version (com.xsec.attack-path), not the app version.
-	Version = "2.1.0"
+	Version = "2.4.0"
 
 	resourceURIOrigin = "xsec://attack-path/"
 )
 
-// Server is the attack-path MCP server: eight tools over one store, resource-update notifications for mutations,
+// Server is the attack-path MCP server: graph tools over one store, resource-update notifications for mutations,
 // and the Host control method.
 type Server struct {
 	store    *Store
@@ -135,7 +135,11 @@ func dispatch(ctx context.Context, store *Store, host HostContext, name string, 
 		result, err := store.DeleteNode(ctx, scope, input)
 		return mutation(host, result, err)
 	case "attack_path_list":
-		result, err := store.ListNodes(ctx, scope)
+		var filter ListNodesFilter
+		if err := decodeArguments(arguments, &filter); err != nil {
+			return execution{}, err
+		}
+		result, err := store.ListNodesFiltered(ctx, scope, filter)
 		return list(host, result, err)
 	case "attack_path_finding_add":
 		var input AddFinding
@@ -152,7 +156,11 @@ func dispatch(ctx context.Context, store *Store, host HostContext, name string, 
 		result, err := store.DeleteFinding(ctx, scope, input)
 		return mutation(host, result, err)
 	case "attack_path_findings_list":
-		result, err := store.ListFindings(ctx, scope)
+		var filter ListFindingsFilter
+		if err := decodeArguments(arguments, &filter); err != nil {
+			return execution{}, err
+		}
+		result, err := store.ListFindingsFiltered(ctx, scope, filter)
 		return list(host, result, err)
 	case "attack_path_edge_create":
 		var input CreateEdge
@@ -160,6 +168,13 @@ func dispatch(ctx context.Context, store *Store, host HostContext, name string, 
 			return execution{}, err
 		}
 		result, err := store.CreateEdge(ctx, scope, input)
+		return mutation(host, result, err)
+	case "attack_path_edge_delete":
+		var input DeleteEdge
+		if err := decodeArguments(arguments, &input); err != nil {
+			return execution{}, err
+		}
+		result, err := store.DeleteEdge(ctx, scope, input)
 		return mutation(host, result, err)
 	case "attack_path_edge_list":
 		result, err := store.ListEdges(ctx, scope)

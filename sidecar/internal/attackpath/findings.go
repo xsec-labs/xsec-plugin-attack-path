@@ -38,7 +38,7 @@ func (s *Store) AddFinding(ctx context.Context, scope Scope, input AddFinding) (
 		}
 		if _, err := tx.ExecContext(ctx,
 			// origin 只在插入时记为 sidecar；ON CONFLICT 不改它，所以边车更新宿主写的同指纹行时，行仍归宿主（边车门不认）。宿主的 upsert 则总是把它改为 host，两边不对称是有意的。
-			"INSERT INTO shared_findings(id,assignment_id,lease_generation,node_id,fingerprint,kind,severity,title,data_json,found_by,created_at,updated_at,origin) VALUES(?1,?2,?3,?4,?5,COALESCE(?6,'info'),COALESCE(?7,'info'),?8,COALESCE(?9,'{}'),?10,?11,?11,'sidecar') ON CONFLICT(assignment_id,lease_generation,fingerprint) DO UPDATE SET node_id=COALESCE(?4,shared_findings.node_id),kind=COALESCE(?6,shared_findings.kind),severity=COALESCE(?7,shared_findings.severity),title=excluded.title,data_json=COALESCE(?9,shared_findings.data_json),found_by=excluded.found_by,updated_at=excluded.updated_at",
+			"INSERT INTO shared_findings(id,assignment_id,lease_generation,node_id,fingerprint,kind,severity,title,data_json,found_by,created_at,updated_at,origin) VALUES(?1,?2,?3,?4,?5,COALESCE(?6,'info'),COALESCE(?7,'info'),?8,COALESCE(?9,'{}'),?10,?11,?11,'sidecar') ON CONFLICT(assignment_id,lease_generation,fingerprint) DO UPDATE SET node_id=COALESCE(?4,shared_findings.node_id),kind=COALESCE(?6,shared_findings.kind),severity=COALESCE(?7,shared_findings.severity),title=excluded.title,data_json=COALESCE(?9,shared_findings.data_json),found_by=excluded.found_by,updated_at=CASE WHEN excluded.updated_at <= shared_findings.updated_at THEN shared_findings.updated_at + 1 ELSE excluded.updated_at END",
 			newID("finding"), scope.assignmentID, scope.leaseGeneration, input.NodeID, input.Fingerprint,
 			input.Kind, input.Severity, input.Title, data, scope.role, at,
 		); err != nil {
@@ -90,11 +90,24 @@ func (s *Store) DeleteFinding(ctx context.Context, scope Scope, input DeleteFind
 
 // ListFindings returns the findings visible to scope, oldest first.
 func (s *Store) ListFindings(ctx context.Context, scope Scope) (Read[[]SharedFinding], error) {
+	return s.ListFindingsFiltered(ctx, scope, ListFindingsFilter{})
+}
+
+// ListFindingsFiltered returns findings visible to scope, optionally filtered by nodeId, oldest first.
+func (s *Store) ListFindingsFiltered(ctx context.Context, scope Scope, filter ListFindingsFilter) (Read[[]SharedFinding], error) {
+	if err := validateListFindingsFilter(filter); err != nil {
+		return Read[[]SharedFinding]{}, err
+	}
+	if filter.NodeID != nil {
+		if err := scope.requireNode(*filter.NodeID); err != nil {
+			return Read[[]SharedFinding]{}, err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT "+findingColumns+" FROM shared_findings WHERE assignment_id=?1 AND lease_generation=?2 AND (?3 IS NULL OR node_id=?3) ORDER BY created_at,id",
-		scope.assignmentID, scope.leaseGeneration, scope.nodeID)
+		"SELECT "+findingColumns+" FROM shared_findings WHERE assignment_id=?1 AND lease_generation=?2 AND (?3 IS NULL OR node_id=?3) AND (?4 IS NULL OR node_id=?4) ORDER BY created_at,id",
+		scope.assignmentID, scope.leaseGeneration, scope.nodeID, filter.NodeID)
 	if err != nil {
 		return Read[[]SharedFinding]{}, err
 	}
