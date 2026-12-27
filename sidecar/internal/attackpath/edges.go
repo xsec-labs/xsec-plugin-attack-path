@@ -73,6 +73,66 @@ func (s *Store) CreateEdge(ctx context.Context, scope Scope, input CreateEdge) (
 	})
 }
 
+// DeleteEdge is the input of Store.DeleteEdge. Type is one of treetype.AgentEdgeTypes.
+type DeleteEdge struct {
+	FromID string `json:"fromId"`
+	ToID   string `json:"toId"`
+	Type   string `json:"type"`
+}
+
+// DeleteEdge removes one intent_chain or prove edge between two nodes of the active scope.
+// Subagent scopes cannot delete edges, and derive edges are managed via parentId.
+func (s *Store) DeleteEdge(ctx context.Context, scope Scope, input DeleteEdge) (Mutation[Edge], error) {
+	if scope.nodeID != nil {
+		return Mutation[Edge]{}, errors.New("subagent scope cannot delete attack-path edges")
+	}
+	if err := validateDeleteEdge(input); err != nil {
+		return Mutation[Edge]{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return withTx(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (Mutation[Edge], error) {
+		return deleteEdgeTx(ctx, tx, scope, input)
+	})
+}
+
+func deleteEdgeTx(ctx context.Context, tx *sql.Tx, scope Scope, input DeleteEdge) (Mutation[Edge], error) {
+	if err := ensureScopeWritable(ctx, tx, scope); err != nil {
+		return Mutation[Edge]{}, err
+	}
+	for _, nodeID := range []string{input.FromID, input.ToID} {
+		exists, err := scopedRowExists(ctx, tx, scope, "tree_nodes", "id", nodeID)
+		if err != nil {
+			return Mutation[Edge]{}, err
+		}
+		if !exists {
+			return Mutation[Edge]{}, fmt.Errorf("attack-path edge node %s is outside the active assignment scope", nodeID)
+		}
+	}
+	var edge Edge
+	err := tx.QueryRowContext(ctx,
+		"SELECT from_id,to_id,type,label,created_at FROM edges WHERE from_id=?1 AND to_id=?2 AND type=?3",
+		input.FromID, input.ToID, input.Type,
+	).Scan(&edge.FromID, &edge.ToID, &edge.Type, &edge.Label, &edge.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Mutation[Edge]{}, errors.New("attack-path edge not found")
+	}
+	if err != nil {
+		return Mutation[Edge]{}, fmt.Errorf("read attack-path edge: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"DELETE FROM edges WHERE from_id=?1 AND to_id=?2 AND type=?3",
+		input.FromID, input.ToID, input.Type,
+	); err != nil {
+		return Mutation[Edge]{}, fmt.Errorf("delete attack-path edge: %w", err)
+	}
+	rev, err := bumpRevision(ctx, tx, scope)
+	if err != nil {
+		return Mutation[Edge]{}, err
+	}
+	return Mutation[Edge]{Value: edge, Revision: rev}, nil
+}
+
 // ListEdges returns the edges between nodes visible to scope, oldest first. A subagent scope sees only the edges
 // that touch its own node.
 func (s *Store) ListEdges(ctx context.Context, scope Scope) (Read[[]Edge], error) {
@@ -110,6 +170,10 @@ func (s *Store) ListEdges(ctx context.Context, scope Scope) (Read[[]Edge], error
 		return Read[[]Edge]{}, err
 	}
 	return Read[[]Edge]{Value: edges, Revision: rev}, nil
+}
+
+func validateDeleteEdge(input DeleteEdge) error {
+	return validateEdge(CreateEdge{FromID: input.FromID, ToID: input.ToID, Type: input.Type})
 }
 
 func validateEdge(input CreateEdge) error {

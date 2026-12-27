@@ -4,6 +4,7 @@ const ATTACK_PATH_PLUGIN = "com.xsec.attack-path";
 const PLUGIN_ROOT = ".";
 const EXPECTED_AGENT_TOOLS = [
   "attack-path-edge-create",
+  "attack-path-edge-delete",
   "attack-path-edge-list",
   "attack-path-finding-add",
   "attack-path-finding-delete",

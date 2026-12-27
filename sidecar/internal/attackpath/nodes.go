@@ -46,7 +46,7 @@ func (s *Store) CreateNode(ctx context.Context, scope Scope, input CreateNode) (
 		if err := ensureParent(ctx, tx, scope, node.ParentID); err != nil {
 			return Mutation[TreeNode]{}, err
 		}
-		if err := ensureNoSecondRoot(ctx, tx, scope, kind); err != nil {
+		if err := ensureNoSecondRoot(ctx, tx, scope, node.NodeType, kind); err != nil {
 			return Mutation[TreeNode]{}, err
 		}
 		if _, err := tx.ExecContext(ctx,
@@ -70,50 +70,69 @@ func (s *Store) CreateNode(ctx context.Context, scope Scope, input CreateNode) (
 	})
 }
 
-// UpdateNode changes status, test value or conclusion of one node. A stale expectedRevision is rejected.
+// UpdateNode changes mutable attributes of one node. Subagents may only update status, testValue, or conclusion.
+// A stale graph-level expectedRevision is rejected.
 func (s *Store) UpdateNode(ctx context.Context, scope Scope, input UpdateNode) (Mutation[TreeNode], error) {
+	if scope.nodeID != nil && hasParentOnlyUpdateFields(input) {
+		return Mutation[TreeNode]{}, errors.New("subagent scope can only update status, testValue, or conclusion")
+	}
 	if err := validateUpdate(input); err != nil {
 		return Mutation[TreeNode]{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return withTx(ctx, s.db, func(ctx context.Context, tx *sql.Tx) (Mutation[TreeNode], error) {
-		if err := ensureScopeWritable(ctx, tx, scope); err != nil {
-			return Mutation[TreeNode]{}, err
-		}
-		existing, err := readNode(ctx, tx, scope, input.NodeID)
-		if err != nil {
-			return Mutation[TreeNode]{}, err
-		}
-		current, err := revision(ctx, tx, scope)
-		if err != nil {
-			return Mutation[TreeNode]{}, err
-		}
-		if input.ExpectedRevision != nil && *input.ExpectedRevision != current {
-			return Mutation[TreeNode]{}, errors.New("attack-path revision changed; reread before updating")
-		}
-		at := max64(now(), existing.UpdatedAt+1)
-		result, err := tx.ExecContext(ctx,
-			"UPDATE tree_nodes SET status=COALESCE(?1,status),test_value=COALESCE(?2,test_value),conclusion=COALESCE(?3,conclusion),updated_at=?4 WHERE id=?5 AND assignment_id=?6 AND lease_generation=?7",
-			input.Status, input.TestValue, input.Conclusion, at, input.NodeID, scope.assignmentID, scope.leaseGeneration,
-		)
-		if err != nil {
-			return Mutation[TreeNode]{}, fmt.Errorf("update attack-path node: %w", err)
-		}
-		if changed, _ := result.RowsAffected(); changed == 0 {
-			return Mutation[TreeNode]{}, errors.New("attack-path node revision changed; reread before updating")
-		}
-		rev, err := bumpRevision(ctx, tx, scope)
-		if err != nil {
-			return Mutation[TreeNode]{}, err
-		}
-		node, err := readNode(ctx, tx, scope, input.NodeID)
-		if err != nil {
-			return Mutation[TreeNode]{}, err
-		}
-		node.Revision = rev
-		return Mutation[TreeNode]{Value: node, Revision: rev}, nil
+		return updateNodeTx(ctx, tx, scope, input)
 	})
+}
+
+func updateNodeTx(ctx context.Context, tx *sql.Tx, scope Scope, input UpdateNode) (Mutation[TreeNode], error) {
+	if err := ensureScopeWritable(ctx, tx, scope); err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	existing, err := readNode(ctx, tx, scope, input.NodeID)
+	if err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	current, err := revision(ctx, tx, scope)
+	if err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	if input.ExpectedRevision != nil && *input.ExpectedRevision != current {
+		return Mutation[TreeNode]{}, errors.New("attack-path revision changed; reread before updating")
+	}
+	if err := prepareReparent(ctx, tx, scope, existing, input.ParentID); err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	at := max64(now(), existing.UpdatedAt+1)
+	result, err := tx.ExecContext(ctx,
+		`UPDATE tree_nodes
+		SET title=COALESCE(?1,title),parent_id=COALESCE(?2,parent_id),target=COALESCE(?3,target),
+			brief=COALESCE(?4,brief),priority=COALESCE(?5,priority),status=COALESCE(?6,status),
+			test_value=COALESCE(?7,test_value),conclusion=COALESCE(?8,conclusion),updated_at=?9
+		WHERE id=?10 AND assignment_id=?11 AND lease_generation=?12`,
+		input.Title, input.ParentID, input.Target, input.Brief, input.Priority,
+		input.Status, input.TestValue, input.Conclusion, at, input.NodeID, scope.assignmentID, scope.leaseGeneration,
+	)
+	if err != nil {
+		return Mutation[TreeNode]{}, fmt.Errorf("update attack-path node: %w", err)
+	}
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		return Mutation[TreeNode]{}, errors.New("attack-path revision changed; reread before updating")
+	}
+	if err := syncDeriveEdge(ctx, tx, existing, input.ParentID, at); err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	rev, err := bumpRevision(ctx, tx, scope)
+	if err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	node, err := readNode(ctx, tx, scope, input.NodeID)
+	if err != nil {
+		return Mutation[TreeNode]{}, err
+	}
+	node.Revision = rev
+	return Mutation[TreeNode]{Value: node, Revision: rev}, nil
 }
 
 // GetNode reads one node at the current scope revision.
@@ -160,7 +179,7 @@ func (s *Store) DeleteNode(ctx context.Context, scope Scope, input DeleteNode) (
 			return Mutation[TreeNode]{}, err
 		}
 		if input.ExpectedRevision != nil && *input.ExpectedRevision != current {
-			return Mutation[TreeNode]{}, errors.New("attack-path node revision changed; reread before deleting")
+			return Mutation[TreeNode]{}, errors.New("attack-path revision changed; reread before deleting")
 		}
 		if err := ensureNodeIsEmpty(ctx, tx, scope, node.ID); err != nil {
 			return Mutation[TreeNode]{}, err
@@ -182,6 +201,14 @@ func (s *Store) DeleteNode(ctx context.Context, scope Scope, input DeleteNode) (
 
 // ListNodes returns the nodes visible to scope, oldest first.
 func (s *Store) ListNodes(ctx context.Context, scope Scope) (Read[[]TreeNode], error) {
+	return s.ListNodesFiltered(ctx, scope, ListNodesFilter{})
+}
+
+// ListNodesFiltered returns the nodes visible to scope matching filter, ordered by created_at or priority.
+func (s *Store) ListNodesFiltered(ctx context.Context, scope Scope, filter ListNodesFilter) (Read[[]TreeNode], error) {
+	if err := validateListNodesFilter(filter); err != nil {
+		return Read[[]TreeNode]{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -214,6 +241,7 @@ func (s *Store) ListNodes(ctx context.Context, scope Scope) (Read[[]TreeNode], e
 	if err != nil {
 		return Read[[]TreeNode]{}, err
 	}
+	nodes = filterAndSortNodes(nodes, filter)
 	for i := range nodes {
 		nodes[i].Revision = rev
 	}

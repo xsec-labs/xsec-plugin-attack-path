@@ -7,13 +7,15 @@ description: Build the evidence-backed attack path of the active task as typed, 
 
 Use the attack-path MCP server to record the evidence-backed steps of the active task as a graph. Tool descriptions and input schemas come from `tools/list`; this file says how to use them well.
 
-## Read the graph first
+## Read and filter the graph first
 
 Call `attack_path_list` and `attack_path_edge_list` before you add anything. Reuse an existing node instead of creating a duplicate, and call `attack_path_findings_list` before you add a finding.
 
+`attack_path_list` accepts optional filters (`type`, `status`, `parentId`, `minPriority`) and `sortBy` (`"created"` or `"priority"`). For example, `{"type":"intent","status":"pending","sortBy":"priority"}` returns pending test steps highest priority first. `attack_path_findings_list` accepts an optional `nodeId` filter.
+
 ## Node types
 
-Pass `type` and `priority` on every `attack_path_node_create`. `attack_path_node_update` cannot change either one, so decide them when you create the node. `kind` stays an open label; the structural role is `type`.
+Pass `type` and `priority` on every `attack_path_node_create`. `type` is immutable after creation, so choose it up front; parent Agents can update `title`, `brief`, `target`, `priority`, and `parentId` later with `attack_path_node_update` (reparenting rejects cycles and `root`, and keeps the `derive` edge in sync). `kind` stays an open label; the structural role is `type`.
 
 - `root`: the task's entry point. Create one only when `attack_path_list` shows none, and attach goals to it with `parentId`. Leave `priority` unset.
 - `goal`: an objective the task is judged on, for example "获取后台管理员权限". Priority 9 for the main goal, 7 or 8 for a secondary one.
@@ -32,7 +34,7 @@ Edges are directed and connect two nodes of the same task.
 - `prove` (fact to goal or vuln): the observed fact is the evidence that establishes the goal or the weakness. Create it with `type: "prove"`. A hint is not evidence, so never prove from one.
 - `produce` is not an edge. A finding is linked to the node whose test produced it through `nodeId` on `attack_path_finding_add`. `attack_path_edge_create` rejects `produce`.
 
-The server enforces these edge rules: both nodes must exist in this task; a node cannot link to itself; the same from, to and type cannot repeat; writes are refused while the task's report is being finalized.
+The server enforces these edge rules: both nodes must exist in this task; a node cannot link to itself; the same from, to and type cannot repeat; writes are refused while the task's report is being finalized. Remove a mistaken `intent_chain` or `prove` edge with `attack_path_edge_delete` (`derive` edges are managed via `parentId` and cannot be deleted directly).
 
 ## Priority
 
@@ -42,7 +44,11 @@ Give every node except the root an integer priority from 0 to 9. It decides what
 - 4 to 6, medium: a plausible lead, or an intent that is not tested yet.
 - 0 to 3, low: background, banners and version strings with no path to a goal, and summaries of finished branches (0).
 
-Do not put most nodes at 9: a ranking where everything is 9 tells the next Agent nothing. If you ranked a node wrongly, create its replacement with the right priority and delete the wrong one with `attack_path_node_delete` while it is empty.
+Do not put most nodes at 9: a ranking where everything is 9 tells the next Agent nothing. If a node's priority or wording needs adjustment, update it in place with `attack_path_node_update`. Delete an obsolete node with `attack_path_node_delete` once it has no child nodes and no linked findings; edges touching that node are deleted automatically.
+
+## Revisions and concurrency
+
+`revision` is a graph-level version for the active task (returned at the top level of reads and writes; each item echoes that same graph revision). `expectedRevision` on `attack_path_node_update` and `attack_path_node_delete` is optional and checks the graph-level revision. When multiple sub-agents update their own isolated nodes in parallel, omit `expectedRevision` to avoid unrelated graph writes causing conflicts.
 
 ## Examples
 
@@ -80,7 +86,7 @@ Not good, and what to do instead:
 
 ## Sub-agents
 
-A sub-agent works on one node. It can read the graph, update its own node's `status` and `conclusion`, add findings whose `nodeId` is its own node, and list findings and edges. It cannot create nodes or edges, and it cannot delete nodes or findings. Report new intents and facts in its conclusion; the parent Agent turns them into nodes and edges.
+A sub-agent works on one node. It can read the graph, update its own node's `status`, `conclusion`, and `testValue` (not `title`, `brief`, `target`, `priority`, or `parentId`), add findings whose `nodeId` is its own node, and list findings and edges. It cannot create nodes or edges, and it cannot delete nodes, edges, or findings. Report new intents and facts in its conclusion; the parent Agent turns them into nodes and edges.
 
 ## Compatibility
 
@@ -88,7 +94,7 @@ Nodes created before types and priorities existed have neither field; the server
 
 `kind` is an open classification string. State-like fields such as `status`, `testValue`, and `severity` use the finite values advertised by `tools/list`.
 
-Use `attack_path_finding_add` only for a supported security finding. Provide a stable fingerprint, concise title, and structured supporting data. Inspect the current finding set with `attack_path_findings_list` before adding a duplicate. Delete an obsolete finding with `attack_path_finding_delete`; only the parent Agent may delete findings.
+Use `attack_path_finding_add` only for a supported security finding. Provide a stable fingerprint, concise title, and structured supporting data. Calling `attack_path_finding_add` with an existing `fingerprint` performs a partial update: omitted optional fields (`nodeId`, `kind`, `severity`, `data`) preserve their existing values. Inspect the current finding set with `attack_path_findings_list` before adding a duplicate. Delete an obsolete finding with `attack_path_finding_delete`; only the parent Agent may delete findings.
 
 In xSec, task identity and permissions are supplied by the MCP Fabric. Do not add assignment, project, session, role, authorization, or context fields to a Tool call. The server rejects calls outside the active task scope.
 

@@ -76,6 +76,11 @@ type CreateNode struct {
 // UpdateNode is the attack_path_node_update input.
 type UpdateNode struct {
 	NodeID           string  `json:"nodeId"`
+	Title            *string `json:"title"`
+	ParentID         *string `json:"parentId"`
+	Target           *string `json:"target"`
+	Brief            *string `json:"brief"`
+	Priority         *int64  `json:"priority"`
 	Status           *string `json:"status"`
 	TestValue        *string `json:"testValue"`
 	Conclusion       *string `json:"conclusion"`
@@ -128,13 +133,30 @@ func validateUpdate(input UpdateNode) error {
 	if err := requiredText(input.NodeID, "nodeId"); err != nil {
 		return err
 	}
+	for _, field := range []struct {
+		value *string
+		name  string
+	}{
+		{input.Title, "title"}, {input.ParentID, "parentId"},
+		{input.Target, "target"}, {input.Brief, "brief"}, {input.Conclusion, "conclusion"},
+	} {
+		if err := optionalText(field.value, field.name); err != nil {
+			return err
+		}
+	}
+	if input.Priority != nil && !treetype.ValidPriority(*input.Priority) {
+		return fmt.Errorf("priority must be %d..%d", treetype.MinPriority, treetype.MaxPriority)
+	}
 	if err := optionalEnum(input.Status, "status", nodeStatuses); err != nil {
 		return err
 	}
 	if err := optionalEnum(input.TestValue, "testValue", testValues); err != nil {
 		return err
 	}
-	return optionalText(input.Conclusion, "conclusion")
+	if input.ExpectedRevision != nil && *input.ExpectedRevision < 0 {
+		return errors.New("expectedRevision must not be negative")
+	}
+	return nil
 }
 
 func validateDelete(input DeleteNode) error {
@@ -329,19 +351,19 @@ func bumpRevision(ctx context.Context, q querier, scope Scope) (int64, error) {
 const rootKind = "root"
 
 // ensureNoSecondRoot rejects a root when the same assignment and lease generation already has one.
-func ensureNoSecondRoot(ctx context.Context, q querier, scope Scope, kind string) error {
-	if kind != rootKind {
+func ensureNoSecondRoot(ctx context.Context, q querier, scope Scope, nodeType, kind string) error {
+	if nodeType != treetype.NodeRoot && kind != rootKind {
 		return nil
 	}
 	var exists bool
 	if err := q.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM tree_nodes WHERE assignment_id=?1 AND lease_generation=?2 AND kind=?3)",
+		"SELECT EXISTS(SELECT 1 FROM tree_nodes WHERE assignment_id=?1 AND lease_generation=?2 AND (node_type=?3 OR kind=?3))",
 		scope.assignmentID, scope.leaseGeneration, rootKind,
 	).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
-		return errors.New("attack-path root node (kind=root) already exists in this lease generation; attach the new node under it instead of creating a second root")
+		return errors.New("attack-path root node already exists in this lease generation; attach the new node under it instead of creating a second root")
 	}
 	return nil
 }
