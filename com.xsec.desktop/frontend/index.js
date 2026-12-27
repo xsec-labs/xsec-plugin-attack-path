@@ -293,13 +293,25 @@ export function readSubagents(payload) {
   return Array.isArray(payload?.subagents) ? payload.subagents.map(normalizeSubagent).filter(Boolean) : [];
 }
 
-// 边：{edges: [{fromId, toId, type, label, createdAt}]}，派生边也在其中（buildGraph 按键去重）。
-export function readEdges(payload) {
+function unwrapMcpOrObject(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  if (Array.isArray(payload.content) || payload.isError) return mcpJson(payload);
+  return payload;
+}
+
+// 边：MCP 返回 {revision, items: [edge...]}，同时兼容旧宿主形状 {edges: [...]}。
+export function readEdges(result) {
+  const payload = unwrapMcpOrObject(result);
+  if (Array.isArray(payload?.items)) return payload.items;
   return Array.isArray(payload?.edges) ? payload.edges : [];
 }
 
-// 发现：{findingsByNode: {<节点 ID>: [finding...]}}，展平为带 nodeId 的列表；键即归属节点。
-export function readFindings(payload) {
+// 发现：MCP 返回 {revision, items: [finding...]}，同时兼容旧宿主形状 {findingsByNode: {<节点 ID>: [finding...]}}。
+export function readFindings(result) {
+  const payload = unwrapMcpOrObject(result);
+  if (Array.isArray(payload?.items)) {
+    return payload.items.map((row) => ({ ...row, nodeId: textOrNull(row?.nodeId ?? row?.node_id) }));
+  }
   const byNode = payload?.findingsByNode;
   if (!byNode || typeof byNode !== "object") return [];
   return Object.entries(byNode).flatMap(([nodeId, rows]) =>

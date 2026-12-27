@@ -260,6 +260,24 @@ test("读取接口：边、发现与操作按宿主形状读取，发现按节�
   assert.equal(graph.counts.edges.prove, 1);
   assert.equal(graph.nodes.find((node) => node.id === "b").findings.length, 1);
   assert.equal(graph.nodes.find((node) => node.id === "a").findings.length, 0);
+
+  // MCP 侧车返回：{content: [{type: "text", text: JSON.stringify({revision, items})}]}
+  const mcpEdges = readEdges(mcpJson({ revision: 3, items: [{ fromId: "a", toId: "b", type: "prove", label: null, createdAt: 2 }] }));
+  const mcpFindings = readFindings(mcpJson({ revision: 3, items: [{ id: "f-10", nodeId: "b", title: "SQL 注入", severity: "critical" }] }));
+  assert.equal(mcpEdges.length, 1);
+  assert.equal(mcpEdges[0].fromId, "a");
+  assert.deepEqual(mcpFindings, [{ id: "f-10", nodeId: "b", title: "SQL 注入", severity: "critical" }]);
+  const mcpGraph = buildGraph({
+    nodes: [
+      { ...base, id: "a", title: "A", nodeType: "fact", status: "done" },
+      { ...base, id: "b", title: "B", nodeType: "intent", status: "running" },
+    ],
+    edges: mcpEdges,
+    findings: mcpFindings,
+    numbering: createNumbering(),
+  });
+  assert.equal(mcpGraph.counts.edges.prove, 1);
+  assert.equal(mcpGraph.nodes.find((node) => node.id === "b").findings.length, 1);
 });
 
 test("严重度：卡片显示关联发现中最高的一级，未知等级按原值中性显示", () => {
