@@ -626,6 +626,60 @@ async function main() {
       const zoomReset = (await evaluate(cdp, CANVAS_STATE)).zoom;
       check(zoomIn > zoomBefore && zoomReset === 100, `缩放按钮（放大 ${zoomBefore}% → ${zoomIn}%，恢复 ${zoomReset}%）`);
 
+      // 小地图视口框使用非缩放描边，且保持在视口盒内可见。
+      const mmViewCheck = await evaluate(
+        cdp,
+        `(() => {
+          const svg = document.querySelector(".ap-minimap svg");
+          const rect = document.querySelector(".ap-minimap .mm-view");
+          const vb = svg.viewBox.baseVal;
+          const x = Number(rect.getAttribute("x"));
+          const y = Number(rect.getAttribute("y"));
+          const w = Number(rect.getAttribute("width"));
+          const h = Number(rect.getAttribute("height"));
+          return {
+            vectorEffect: getComputedStyle(rect).vectorEffect,
+            inside: x >= 0 && y >= 0 && x + w <= vb.width + 1 && y + h <= vb.height + 1 && w > 0 && h > 0,
+          };
+        })()`,
+      );
+      check(mmViewCheck.vectorEffect === "non-scaling-stroke" && mmViewCheck.inside, "小地图视口框清晰可见且不越出边界");
+
+      finish(label, [...problems, ...consoleProblems()]);
+    }
+
+    // 抽屉排版与响应宽度检查：含 40 字符长发现 ID（kerb）与超长自定义状态（custom），覆盖 1440 / 960 / 560 / 320 px。
+    const DRAWER_WIDTHS = [1440, 960, 560, 320];
+    for (const width of DRAWER_WIDTHS) {
+      const label = `light ${width}px 抽屉长发现与浮层避让`;
+      await open("light", { width });
+      await evaluate(cdp, `window.__attackPath.start("light")`);
+      const problems = [];
+      for (const nodeId of ["kerb", "custom"]) {
+        await evaluate(cdp, `document.querySelector(${q(`.ap-card[data-id="${nodeId}"]`)}).click()`);
+        await delay(80);
+        const inspected = await evaluate(cdp, `window.__attackPath.inspect()`);
+        for (const issue of inspected.issues) problems.push(`[${nodeId}] ${issue}`);
+      }
+      if (width === 960) {
+        const legendWhenOpen = await evaluate(
+          cdp,
+          `(() => {
+            const el = document.querySelector(".ap-legend");
+            return { collapsed: el.dataset.collapsed, width: el.getBoundingClientRect().width };
+          })()`,
+        );
+        if (legendWhenOpen.collapsed !== "true" || legendWhenOpen.width >= 120) {
+          problems.push(`960px 打开抽屉时图例应自动收起并保持紧凑，实际 collapsed=${legendWhenOpen.collapsed} width=${Math.round(legendWhenOpen.width)}px`);
+        }
+        if (shotDir) await shoot(cdp, join(shotDir, `light-960-drawer-kerb.png`));
+        await evaluate(cdp, `document.querySelector('[data-act="close"]').click()`);
+        await delay(80);
+        const legendAfterClose = await evaluate(cdp, `document.querySelector(".ap-legend").dataset.collapsed`);
+        if (legendAfterClose !== "false") {
+          problems.push(`960px 关闭抽屉后自动收起的图例应恢复展开，实际 collapsed=${legendAfterClose}`);
+        }
+      }
       finish(label, [...problems, ...consoleProblems()]);
     }
   } finally {

@@ -41,6 +41,15 @@ const FIT_MARGIN = 40;
 const CENTER_MIN_SCALE = 0.7;
 const REVEAL_MARGIN = 24;
 const DRAWER_WIDTH = 392;
+const LEGEND_AUTO_COLLAPSE_WIDTH = 760;
+const LEGEND_DRAWER_MIN_CANVAS = 440;
+const LEGEND_FULL_WIDTH = 212;
+const LEGEND_COMPACT_WIDTH = 184;
+const MINIMAP_HIDE_WIDTH = 480;
+const MINIMAP_MIN_HEIGHT = 260;
+const MINIMAP_FULL_WIDTH = 216;
+const MINIMAP_COMPACT_WIDTH = 160;
+const OVERLAY_GAP = 12;
 const INERTIA_WINDOW_MS = 100;
 const INERTIA_TAU_MS = 320;
 const INERTIA_START = 0.08;
@@ -803,13 +812,13 @@ function installStyles() {
     .ap-scope{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--ap-muted)}
     .ap-group{margin-left:auto;display:inline-flex;align-items:center;border:1px solid var(--ap-border);border-radius:var(--ap-radius-control);overflow:hidden;background:var(--ap-surface)}
     .ap-group .ap-btn{border:0;border-radius:0}
-    .ap-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;padding:0 10px;
+    .ap-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:32px;height:32px;padding:0 10px;
       border:1px solid var(--ap-border);border-radius:var(--ap-radius-control);background:var(--ap-surface);color:var(--ap-text);font:inherit;font-size:12px;cursor:pointer}
     .ap-btn:hover{background:var(--ap-hover)}    .ap-btn[aria-expanded=true],.ap-btn[aria-pressed=true]{background:var(--ap-hover)}
     .ap-btn svg{width:16px;height:16px}
     .ap-zoom-label{min-width:60px;font-variant-numeric:tabular-nums}
     .ap-root :focus-visible{outline:2px solid var(--ap-focus);outline-offset:2px}
-    .ap-status{padding:4px 12px;font-size:12px;color:var(--ap-muted);flex:none}
+    .ap-status{display:flex;align-items:center;gap:6px;padding:4px 12px;font-size:12px;color:var(--ap-muted);flex:none}
     .ap-status:empty{display:none}
     .ap-status[data-tone=danger]{color:var(--ap-danger)}
     .ap-ops{display:flex;align-items:center;gap:var(--ap-gap);padding:6px 12px;border-bottom:1px solid var(--ap-border-subtle);background:var(--ap-surface);color:var(--ap-danger);font-size:12px;flex:none}
@@ -857,16 +866,16 @@ function installStyles() {
     .ap-title{margin:0;font-size:13.5px;line-height:18px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .ap-brief{margin:0;font-size:12px;line-height:17px;color:var(--ap-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .ap-foot{display:flex;align-items:center;gap:6px;height:20px;margin-top:auto}
-    .ap-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:10px;border:1px solid transparent;
+    .ap-badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;height:20px;padding:0 8px;border-radius:10px;border:1px solid transparent;overflow:hidden;
       font-size:11px;font-weight:560;white-space:nowrap;color:var(--tone,var(--ap-muted));background:var(--ap-surface)}
-    .ap-badge svg{width:12px;height:12px;stroke-width:2.4}
+    .ap-badge svg{width:12px;height:12px;stroke-width:2.4;flex:none}
+    .ap-badge-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
     .ap-badge[data-form=soft]{background:var(--ap-hover)}
     .ap-badge[data-form=outline]{border-color:var(--tone,var(--ap-muted));background:transparent}
     .ap-badge[data-form=solid]{background:var(--tone,var(--ap-muted));color:var(--ap-surface)}
-    .ap-sev{margin-left:auto}
+    .ap-sev{flex:none;margin-left:auto}
     .ap-spin{animation:ap-spin 1.2s linear infinite;transform-origin:center}
     @keyframes ap-spin{to{transform:rotate(360deg)}}
-    @media (prefers-reduced-motion:reduce){.ap-spin{animation:none}.ap-drawer,.ap-edge{transition:none}}
     @supports (color: color-mix(in srgb, red 50%, blue)){
       .ap-ops{background:color-mix(in srgb, var(--ap-danger) 10%, var(--ap-surface))}
       .ap-tile{background:color-mix(in srgb, var(--tone, var(--ap-muted)) 14%, var(--ap-surface))}
@@ -874,12 +883,14 @@ function installStyles() {
       .ap-badge[data-form=outline]{border-color:color-mix(in srgb, var(--tone, var(--ap-muted)) 50%, transparent)}
       .ap-card[data-status=skipped],.ap-card[data-status=cancelled]{background:color-mix(in srgb, var(--ap-surface) 96%, var(--ap-canvas))}
       .ap-card[aria-pressed=true]{box-shadow:0 0 0 2px var(--ap-accent)}
+      .ap-minimap .mm-view{fill:color-mix(in srgb, var(--ap-accent) 12%, transparent)}
     }
 
-    .ap-legend{position:absolute;top:12px;left:12px;z-index:2;display:flex;flex-direction:column;max-height:calc(100% - 24px);width:212px;padding:6px;border:1px solid var(--ap-border);border-radius:var(--ap-radius-card);background:var(--ap-surface);box-shadow:0 2px 8px var(--ap-shadow);font-size:12px}
-    .ap-legend-head{display:flex;flex:none;align-items:center;justify-content:space-between;width:100%;height:26px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--ap-text);font:inherit;font-weight:620;cursor:pointer}
+    .ap-legend{position:absolute;top:12px;left:12px;z-index:2;display:flex;flex-direction:column;max-height:calc(100% - 24px);width:${LEGEND_FULL_WIDTH}px;padding:6px;border:1px solid var(--ap-border);border-radius:var(--ap-radius-card);background:var(--ap-surface);box-shadow:0 2px 8px var(--ap-shadow);font-size:12px}
+    .ap-legend[data-collapsed=true]{width:auto}
+    .ap-legend-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;width:100%;height:26px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--ap-text);font:inherit;font-weight:620;white-space:nowrap;cursor:pointer}
     .ap-legend-head:hover{background:var(--ap-hover)}
-    .ap-legend-head svg{width:14px;height:14px;transition:transform var(--ap-motion)}
+    .ap-legend-head svg{width:14px;height:14px;flex:none;transition:transform var(--ap-motion)}
     .ap-legend[data-collapsed=true] .ap-legend-head svg{transform:rotate(-90deg)}
     .ap-legend[data-collapsed=true] .ap-legend-body{display:none}
     .ap-legend-body{min-height:0;overflow:auto}
@@ -894,11 +905,11 @@ function installStyles() {
     .lg .ap-tile{width:18px;height:18px;border-radius:5px}
     .lg .ap-tile svg{width:12px;height:12px}
     .ap-legend-note{margin:4px 6px 6px;font-size:11px;color:var(--ap-muted)}
-    .ap-minimap{position:absolute;right:12px;bottom:12px;z-index:2;width:216px;height:140px;padding:0;overflow:hidden;
+    .ap-minimap{position:absolute;right:12px;bottom:12px;z-index:2;width:${MINIMAP_FULL_WIDTH}px;height:140px;padding:0;overflow:hidden;
       border:1px solid var(--ap-border);border-radius:var(--ap-radius-card);background:var(--ap-surface);box-shadow:0 2px 8px var(--ap-shadow)}
     .ap-minimap svg{display:block;width:100%;height:100%;cursor:crosshair}
     .ap-minimap .mm-node{fill:var(--tone,var(--ap-muted));opacity:.8}
-    .ap-minimap .mm-view{fill:none;stroke:var(--ap-accent);stroke-width:1.5}
+    .ap-minimap .mm-view{fill:none;stroke:var(--ap-accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
     .ap-drawer{position:absolute;top:0;right:0;bottom:0;z-index:3;width:var(--ap-drawer-w);max-width:100%;display:flex;flex-direction:column;
       background:var(--ap-surface);border-left:1px solid var(--ap-border);box-shadow:-4px 0 16px var(--ap-shadow);
       transform:translateX(102%);transition:transform var(--ap-motion) ease,visibility var(--ap-motion)}
@@ -912,18 +923,27 @@ function installStyles() {
     .ap-drawer-sec{margin:0 0 14px}
     .ap-drawer-sec h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--ap-muted)}
     .ap-drawer-sec p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-    .ap-drawer-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px}
-    .ap-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--ap-muted)}
+    .ap-drawer-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px;min-width:0}
+    .ap-mono{min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--ap-muted);overflow-wrap:anywhere}
     .ap-drawer-badges{margin-bottom:14px}
     .ap-target{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ap-text);font-size:12px}
     .ap-conclusion{padding:8px 10px;border-left:3px solid var(--tone,var(--ap-border));border-radius:0 6px 6px 0;background:var(--ap-hover);white-space:pre-wrap;overflow-wrap:anywhere}
     .ap-subcard{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--ap-border-subtle);border-radius:var(--ap-radius-control)}
     .ap-btn.ap-btn-primary,.ap-btn.ap-btn-primary:hover{background:var(--xsec-text-accent,var(--ap-accent));border-color:var(--xsec-text-accent,var(--ap-accent));color:var(--ap-on-accent)}
     .ap-btn.ap-btn-primary:hover{opacity:.9}
-    .ap-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-height:28px;margin:0;padding:0 4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left}
+    .ap-finding-list{display:flex;flex-direction:column;gap:8px}
+    .ap-finding{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--ap-border-subtle);border-radius:var(--ap-radius-control);background:var(--ap-surface)}
+    .ap-finding-head{display:flex;align-items:center;gap:8px;min-width:0}
+    .ap-finding-head .ap-badge{flex:none}
+    .ap-finding-id{flex:1;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ap-finding-title{margin:0;font-size:13px;line-height:1.45;color:var(--ap-text);overflow-wrap:anywhere}
+    .ap-link-list{display:flex;flex-direction:column;gap:4px}
+    .ap-item{display:flex;align-items:flex-start;gap:8px;flex-wrap:nowrap;width:100%;min-height:28px;margin:0;padding:6px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left}
+    .ap-item .ap-badge,.ap-item .ap-tile{flex:none}
+    .ap-item .ap-mono{flex:none;white-space:nowrap;line-height:20px}
     .ap-link{cursor:pointer}
     .ap-link:hover{background:var(--ap-hover)}
-    .ap-link-title{flex:1;min-width:0;overflow-wrap:anywhere}
+    .ap-link-title{flex:1;min-width:0;line-height:20px;overflow-wrap:anywhere}
     .ap-muted{color:var(--ap-muted)}
     .ap-empty-state{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center;color:var(--ap-muted)}
     .ap-empty-state[data-tone=danger]{color:var(--ap-danger)}
@@ -933,9 +953,11 @@ function installStyles() {
     .ap-help dt{font-weight:620}
     .ap-help dd{margin:0;color:var(--ap-muted)}
     .ap-stage[data-drawer=open] .ap-minimap{right:calc(var(--ap-drawer-w) + 12px)}
-    @media (max-width:760px){.ap-minimap{width:160px;height:104px}.ap-legend{width:184px}}
-    @media (max-width:480px){.ap-scope,.ap-fit-label{display:none}.ap-zoom-label{min-width:0;padding:0 6px}}
+    .ap-stage[data-minimap=hide] .ap-minimap{display:none}
+    @media (max-width:${LEGEND_AUTO_COLLAPSE_WIDTH}px){.ap-minimap{width:${MINIMAP_COMPACT_WIDTH}px;height:104px}.ap-legend:not([data-collapsed=true]){width:${LEGEND_COMPACT_WIDTH}px}}
+    @media (max-width:${MINIMAP_HIDE_WIDTH}px){.ap-scope,.ap-fit-label{display:none}.ap-zoom-label{min-width:0;padding:0 6px}}
     @media (prefers-contrast:more){.ap-root{--ap-border:var(--ap-text);--ap-muted:var(--ap-text)}.ap-card{border-width:2px}.ap-edge{stroke-width:2}}
+    @media (prefers-reduced-motion:reduce){.ap-spin{animation:none}.ap-drawer,.ap-edge,.ap-legend-head svg{transition:none}}
   `;
   document.head.append(style);
 }
@@ -1168,7 +1190,8 @@ function updateCard(parts, view) {
   parts.badge.dataset.form = spec.form;
   const glyph = icon(view.status.icon, 12);
   if (view.status.icon === "spinner") glyph.classList.add("ap-spin");
-  parts.badge.replaceChildren(glyph, document.createTextNode(view.status.label));
+  parts.badge.replaceChildren(glyph, element("span", "ap-badge-text", view.status.label));
+  parts.badge.title = view.status.label;
   parts.sev.hidden = !view.severity;
   if (view.severity) {
     parts.sev.dataset.tone = view.severity.tone;
@@ -1333,9 +1356,11 @@ function renderDrawer(ui, model, id, actions) {
     return node;
   };
   const badge = (tone, form, text) => {
-    const node = element("span", "ap-badge", text);
+    const node = element("span", "ap-badge");
     node.dataset.tone = tone;
     node.dataset.form = form;
+    node.append(element("span", "ap-badge-text", text));
+    node.title = text;
     return node;
   };
   const sections = [];
@@ -1364,12 +1389,22 @@ function renderDrawer(ui, model, id, actions) {
 
   const findingRows = view.findings.map((finding) => {
     const sev = severityView(finding.severity);
-    const item = element("div", "ap-item");
-    item.append(badge(sev.tone, sev.form, sev.label), element("span", "ap-link-title", finding.title), element("span", "ap-mono", finding.id));
+    const item = element("div", "ap-finding");
+    const head = element("div", "ap-finding-head");
+    const findingId = element("span", "ap-mono ap-finding-id", finding.id);
+    findingId.title = finding.id;
+    head.append(badge(sev.tone, sev.form, sev.label), findingId);
+    item.append(head, element("p", "ap-finding-title", finding.title));
     return item;
   });
-  sections.push(section(`关联发现 ${view.findings.length}`,
-    ...(findingRows.length ? findingRows : [element("p", "ap-muted", "没有关联的发现")])));
+  const findingContent = findingRows.length
+    ? (() => {
+        const list = element("div", "ap-finding-list");
+        list.append(...findingRows);
+        return list;
+      })()
+    : element("p", "ap-muted", "没有关联的发现");
+  sections.push(section(`关联发现 ${view.findings.length}`, findingContent));
 
   const sub = view.subagent;
   if (sub) {
@@ -1394,12 +1429,16 @@ function renderDrawer(ui, model, id, actions) {
     item.addEventListener("click", () => actions.select(otherId, { center: true }));
     return item;
   };
+  const linkList = (items, emptyText) => {
+    if (!items.length) return element("p", "ap-muted", emptyText);
+    const list = element("div", "ap-link-list");
+    list.append(...items);
+    return list;
+  };
   const incoming = model.edges.filter((edge) => edge.to === view.id);
   const outgoing = model.edges.filter((edge) => edge.from === view.id);
-  sections.push(section(`来源 ${incoming.length}`,
-    ...(incoming.length ? incoming.map((edge) => linkRow(edge, edge.from)) : [element("p", "ap-muted", "没有来源节点")])));
-  sections.push(section(`去向 ${outgoing.length}`,
-    ...(outgoing.length ? outgoing.map((edge) => linkRow(edge, edge.to)) : [element("p", "ap-muted", "没有去向节点")])));
+  sections.push(section(`来源 ${incoming.length}`, linkList(incoming.map((edge) => linkRow(edge, edge.from)), "没有来源节点")));
+  sections.push(section(`去向 ${outgoing.length}`, linkList(outgoing.map((edge) => linkRow(edge, edge.to)), "没有去向节点")));
   ui.drawerBody.replaceChildren(...sections);
 }
 
@@ -1416,7 +1455,7 @@ const reducedMotion = () => {
 };
 const easeOut = (t) => 1 - (1 - t) ** 3;
 
-function createView(ui, { onSelect }) {
+function createView(ui, { onSelect, onResize }) {
   const view = { x: 0, y: 0, scale: 1, model: null };
   const pointers = new Map();
   let drag = null;
@@ -1447,10 +1486,16 @@ function createView(ui, { onSelect }) {
     ui.viewport.classList.toggle("far", view.scale < FAR_SCALE);
     if (view.model) {
       const s = view.scale;
-      ui.mmView.setAttribute("x", String(-view.x / s));
-      ui.mmView.setAttribute("y", String(-view.y / s));
-      ui.mmView.setAttribute("width", String(ui.viewport.clientWidth / s));
-      ui.mmView.setAttribute("height", String(ui.viewport.clientHeight / s));
+      const box = visibleRect();
+      const { width: lw, height: lh } = view.model.layout;
+      const x0 = clamp((box.left - view.x) / s, 0, lw);
+      const y0 = clamp((box.top - view.y) / s, 0, lh);
+      const x1 = clamp((box.left + box.width - view.x) / s, 0, lw);
+      const y1 = clamp((box.top + box.height - view.y) / s, 0, lh);
+      ui.mmView.setAttribute("x", String(x0));
+      ui.mmView.setAttribute("y", String(y0));
+      ui.mmView.setAttribute("width", String(Math.max(0, x1 - x0)));
+      ui.mmView.setAttribute("height", String(Math.max(0, y1 - y0)));
     }
   }
 
@@ -1724,12 +1769,18 @@ function createView(ui, { onSelect }) {
   ui.minimapSvg.addEventListener("pointerup", endMinimapDrag);
   ui.minimapSvg.addEventListener("pointercancel", endMinimapDrag);
 
-  const resize = new ResizeObserver(() => apply());
+  const resize = new ResizeObserver(() => {
+    onResize?.();
+    apply();
+  });
   resize.observe(ui.viewport);
 
   return {
     setModel(model) {
       view.model = model;
+      apply();
+    },
+    sync() {
       apply();
     },
     fit(duration = TWEEN_FRAME_MS) {
@@ -1815,6 +1866,39 @@ function createController(host) {
   let selectedId = null;
   let highlight = null;
   let fitted = false;
+  let legendUserCollapsed = null;
+  let legendDrawerOverride = null;
+
+  const setLegendCollapsed = (collapsed) => {
+    ui.legend.dataset.collapsed = String(collapsed);
+    ui.legendHead.setAttribute("aria-expanded", String(!collapsed));
+  };
+
+  // 按当前视口与抽屉状态协调图例与小地图：窄屏默认收起图例，中等宽度打开抽屉时自动收起图例，
+  // 空间不足时隐藏小地图，避免图例、小地图与抽屉重叠或越出画布区。
+  const syncOverlayLayout = () => {
+    if (!ui) return;
+    const width = ui.viewport.clientWidth;
+    const height = ui.viewport.clientHeight;
+    if (width <= 0) return;
+    const drawerOpen = ui.drawer.dataset.open === "true";
+    const drawerW = drawerOpen ? Math.min(DRAWER_WIDTH, width) : 0;
+    const compact = width <= LEGEND_AUTO_COLLAPSE_WIDTH;
+    const legendFullW = compact ? LEGEND_COMPACT_WIDTH : LEGEND_FULL_WIDTH;
+    const tightForDrawer = drawerOpen && width - drawerW - legendFullW - LEGEND_CLEARANCE < LEGEND_DRAWER_MIN_CANVAS;
+    const baseCollapsed = legendUserCollapsed ?? width < LEGEND_AUTO_COLLAPSE_WIDTH;
+    const collapsed = drawerOpen
+      ? (legendDrawerOverride ?? (tightForDrawer ? true : baseCollapsed))
+      : baseCollapsed;
+    setLegendCollapsed(collapsed);
+    const minimapW = compact ? MINIMAP_COMPACT_WIDTH : MINIMAP_FULL_WIDTH;
+    const leftOccupied = collapsed ? 0 : legendFullW + LEGEND_CLEARANCE;
+    const minimapFits =
+      width >= MINIMAP_HIDE_WIDTH &&
+      height >= MINIMAP_MIN_HEIGHT &&
+      width - drawerW - leftOccupied >= minimapW + OVERLAY_GAP * 2;
+    ui.stage.dataset.minimap = minimapFits ? "show" : "hide";
+  };
 
   const showStatus = (message) => {
     if (!ui) return;
@@ -1842,6 +1926,7 @@ function createController(host) {
 
   const closeDrawer = () => {
     selectedId = null;
+    legendDrawerOverride = null;
     ui.drawer.dataset.open = "false";
     ui.stage.dataset.drawer = "closed";
   };
@@ -2012,6 +2097,8 @@ function createController(host) {
   const paint = () => {
     applyFocus(ui, model, { highlight, selected: selectedId });
     renderDrawer(ui, model, selectedId, { openSubagent, select });
+    syncOverlayLayout();
+    canvasView.sync();
   };
 
   const render = () => {
@@ -2027,9 +2114,13 @@ function createController(host) {
       return;
     }
     model = buildGraph({ nodes, subagents, edges, findings, numbering });
-    if (selectedId !== null && !model.nodes.some((node) => node.id === selectedId)) selectedId = null;
+    if (selectedId !== null && !model.nodes.some((node) => node.id === selectedId)) {
+      selectedId = null;
+      legendDrawerOverride = null;
+    }
     showEmpty(ui, { title: null });
     setGraphChrome(true);
+    syncOverlayLayout();
     ui.scope.textContent = scopeText(model);
     renderGraph(ui, model);
     canvasView.setModel(model);
@@ -2042,6 +2133,7 @@ function createController(host) {
 
   const select = (id, { center = false } = {}) => {
     selectedId = id;
+    if (id === null) legendDrawerOverride = null;
     if (!model) return;
     paint();
     if (id === null) return;
@@ -2056,8 +2148,10 @@ function createController(host) {
 
   const toggleLegend = () => {
     const collapsed = ui.legend.dataset.collapsed !== "true";
-    ui.legend.dataset.collapsed = String(collapsed);
-    ui.legendHead.setAttribute("aria-expanded", String(!collapsed));
+    if (ui.drawer.dataset.open === "true") legendDrawerOverride = collapsed;
+    else legendUserCollapsed = collapsed;
+    syncOverlayLayout();
+    canvasView?.sync();
   };
 
   const toggleHelp = () => {
@@ -2146,7 +2240,10 @@ function createController(host) {
     async mount(nextRoot, initialContext) {
       root = nextRoot;
       ui = buildShell(root);
-      canvasView = createView(ui, { onSelect: (id) => select(id) });
+      canvasView = createView(ui, {
+        onSelect: (id) => select(id),
+        onResize: () => syncOverlayLayout(),
+      });
       ui.root.addEventListener("click", onClick);
       ui.root.addEventListener("keydown", onKey);
       ui.viewport.addEventListener("focusin", onFocusIn);
