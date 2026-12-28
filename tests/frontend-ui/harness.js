@@ -112,7 +112,15 @@ const FIXTURE = {
   ],
   findingsByNode: {
     smb: [{ id: "f-1", nodeId: "smb", title: "SMB 签名未启用", severity: "high" }],
-    kerb: [{ id: "f-2", nodeId: "kerb", title: "Kerberoast 可离线破解", severity: "critical" }],
+    kerb: [
+      {
+        id: "finding_56190d3b42e3487cb8358f62594f6991",
+        nodeId: "kerb",
+        title: "未授权 /api/config/module GetList 泄露 Global 配置（含超管用户默认密码与接口密钥）",
+        severity: "high",
+      },
+      { id: "f-2", nodeId: "kerb", title: "Kerberoast 可离线破解", severity: "critical" },
+    ],
     enum: [
       { id: "f-3", nodeId: "enum", title: "共享目录可写", severity: "medium" },
       { id: "f-4", nodeId: "enum", title: "服务清单", severity: "info" },
@@ -228,6 +236,44 @@ function clippedPart(part, label) {
   return null;
 }
 
+function isPanelVisible(panel) {
+  if (!panel || panel.hidden || panel.closest("[hidden]")) return false;
+  const style = getComputedStyle(panel);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function boxesOverlap(a, b) {
+  return (
+    a.left < b.right - TOLERANCE &&
+    a.right > b.left + TOLERANCE &&
+    a.top < b.bottom - TOLERANCE &&
+    a.bottom > b.top + TOLERANCE
+  );
+}
+
+function inspectDrawer(root, issues) {
+  const drawer = root.querySelector(".ap-drawer[data-open=true]");
+  if (!drawer) return;
+  const drawerBox = drawer.getBoundingClientRect();
+  const body = drawer.querySelector(".ap-drawer-body");
+  if (body.scrollWidth > body.clientWidth + TOLERANCE) {
+    issues.push(`抽屉内容横向溢出：scrollWidth ${body.scrollWidth} > ${body.clientWidth}`);
+  }
+  const minTitleWidth = Math.min(120, body.clientWidth * 0.45);
+  for (const title of body.querySelectorAll(".ap-finding-title, .ap-link-title")) {
+    const box = title.getBoundingClientRect();
+    if (box.width < minTitleWidth) {
+      issues.push(`抽屉条目正文宽度过窄（${Math.round(box.width)}px < ${Math.round(minTitleWidth)}px）：${title.textContent.slice(0, 20)}`);
+    }
+  }
+  for (const el of body.querySelectorAll(".ap-badge, .ap-mono, .ap-item, .ap-finding, .ap-subcard")) {
+    const box = el.getBoundingClientRect();
+    if (box.right > drawerBox.right + TOLERANCE || box.left < drawerBox.left - TOLERANCE) {
+      issues.push(`抽屉元素超出抽屉边界：${el.className}`);
+    }
+  }
+}
+
 function inspect() {
   const issues = [];
   const root = document.querySelector(".ap-root");
@@ -243,12 +289,22 @@ function inspect() {
   }
   const stage = root.querySelector(".ap-stage").getBoundingClientRect();
   for (const panel of root.querySelectorAll(".ap-legend, .ap-minimap, .ap-drawer[data-open=true]")) {
-    if (panel.hidden || panel.closest("[hidden]")) continue;
+    if (!isPanelVisible(panel)) continue;
     const box = panel.getBoundingClientRect();
     if (box.left < stage.left - TOLERANCE || box.right > stage.right + TOLERANCE || box.bottom > stage.bottom + TOLERANCE) {
       issues.push(`面板超出画布区：${panel.className}`);
     }
   }
+  const legend = root.querySelector(".ap-legend");
+  const minimap = root.querySelector(".ap-minimap");
+  const drawer = root.querySelector(".ap-drawer[data-open=true]");
+  if (isPanelVisible(legend) && isPanelVisible(minimap) && boxesOverlap(legend.getBoundingClientRect(), minimap.getBoundingClientRect())) {
+    issues.push("图例与小地图重叠");
+  }
+  if (isPanelVisible(minimap) && isPanelVisible(drawer) && boxesOverlap(minimap.getBoundingClientRect(), drawer.getBoundingClientRect())) {
+    issues.push("小地图与抽屉重叠");
+  }
+  inspectDrawer(root, issues);
   const cards = [...root.querySelectorAll(".ap-card")];
   for (const card of cards) {
     const label = card.getAttribute("aria-label");
