@@ -18,7 +18,7 @@ const (
 	serverName = "xsec-attack-path-mcp"
 	// Version is the sidecar version reported in the MCP initialize result. It follows the plugin's own
 	// version (com.xsec.attack-path), not the app version.
-	Version = "2.4.1"
+	Version = "2.4.2"
 
 	resourceURIOrigin = "xsec://attack-path/"
 )
