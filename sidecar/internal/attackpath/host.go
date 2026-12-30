@@ -8,15 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/pkg/hostsdk"
+	"github.com/xsec-labs/xsec-plugins/sdk/go/hostsdk"
 )
 
 const (
 	// ControlMethod is the custom JSON-RPC method the Host uses to apply one control operation.
 	ControlMethod = "xsec/attack-path/control"
 
-	// contextHandleMetaKey carries the opaque context handle in each request's _meta.
-	contextHandleMetaKey = hostsdk.ContextHandleMetaKey
 	// hostRequestTimeout bounds one Host RPC, so a hung Host cannot block a call indefinitely.
 	hostRequestTimeout = 60 * time.Second
 )
@@ -53,13 +51,7 @@ type HostClient struct {
 
 // NewHostClient validates the endpoint and returns a client for it.
 func NewHostClient(endpoint string) (*HostClient, error) {
-	if err := validateEndpoint(endpoint); err != nil {
-		return nil, err
-	}
-	client, err := hostsdk.New(hostsdk.Config{
-		Endpoint: endpoint,
-		Timeout:  hostRequestTimeout,
-	})
+	client, err := hostsdk.New(endpoint, hostRequestTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -76,9 +68,9 @@ func (c *HostClient) Context(ctx context.Context, handle, tool string) (HostCont
 	if tool == ControlMethod {
 		resolveTool = ""
 	}
-	resolved, err := c.sdk.ContextResolve(ctx, handle, resolveTool)
+	resolved, err := c.sdk.ResolveContext(ctx, handle, resolveTool)
 	if err != nil {
-		var rpcErr *hostsdk.RPCError
+		var rpcErr *hostsdk.Error
 		if errors.As(err, &rpcErr) {
 			return HostContext{}, fmt.Errorf("attack-path Host RPC context rejected: %s", rpcErr.Message)
 		}
@@ -91,7 +83,7 @@ func (c *HostClient) Context(ctx context.Context, handle, tool string) (HostCont
 	return result, nil
 }
 
-func fromSDKHostContext(in hostsdk.HostContext) HostContext {
+func fromSDKHostContext(in hostsdk.Context) HostContext {
 	return HostContext{
 		AssignmentID:    in.AssignmentID,
 		ProjectID:       optionalString(in.ProjectID),
@@ -203,12 +195,4 @@ func (c HostContext) validateRole(tool string) error {
 
 func nonEmpty(value *string) bool {
 	return value != nil && *value != ""
-}
-
-// validateEndpoint accepts only the plain loopback /plugin-host-rpc route, with no credentials, query or fragment.
-func validateEndpoint(value string) error {
-	if !hostsdk.ValidEndpoint(value) {
-		return errors.New("attack-path Host RPC endpoint must be the local /plugin-host-rpc route")
-	}
-	return nil
 }

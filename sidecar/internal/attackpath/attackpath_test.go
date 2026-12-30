@@ -408,7 +408,7 @@ func TestControlOperationWireForm(t *testing.T) {
 }
 
 func TestHostEndpointMustBeLoopbackRoute(t *testing.T) {
-	if err := validateEndpoint("http://127.0.0.1:4321/plugin-host-rpc"); err != nil {
+	if _, err := NewHostClient("http://127.0.0.1:4321/plugin-host-rpc"); err != nil {
 		t.Fatalf("valid endpoint rejected: %v", err)
 	}
 	invalid := []string{
@@ -423,7 +423,7 @@ func TestHostEndpointMustBeLoopbackRoute(t *testing.T) {
 		"http://user@127.0.0.1:4321/plugin-host-rpc",
 	}
 	for _, endpoint := range invalid {
-		if err := validateEndpoint(endpoint); err == nil {
+		if _, err := NewHostClient(endpoint); err == nil {
 			t.Fatalf("accepted endpoint %q", endpoint)
 		}
 	}

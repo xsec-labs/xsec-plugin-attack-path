@@ -1,5 +1,5 @@
 // Command attack-path-mcp is the packaged attack-path MCP sidecar. It serves MCP over stdio against the
-// store.sqlite under PLUGIN_DATA. When XSEC_HOST_RPC_URL or XSEC_PLUGIN_HOST_RPC_ENDPOINT is set, every call is
+// store.sqlite under PLUGIN_DATA. When XSEC_PLUGIN_HOST_RPC_ENDPOINT is set, every call is
 // revalidated with the Host via Host SDK v2; otherwise the process runs standalone with its own local scope.
 package main
 
@@ -8,11 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/internal/attackpath"
 	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/internal/mcpsdk"
-	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/pkg/hostsdk"
+	"github.com/xsec-labs/xsec-plugins/sdk/go/hostsdk"
 )
 
 const pluginDataEnv = "PLUGIN_DATA"
@@ -55,7 +54,7 @@ func pluginDataDir() (string, error) {
 }
 
 func contextResolver() (attackpath.ContextResolver, error) {
-	endpoint, ok := hostRPCEndpoint()
+	endpoint, ok := hostsdk.EndpointFromEnv()
 	if !ok {
 		return attackpath.StandaloneResolver(), nil
 	}
@@ -64,14 +63,4 @@ func contextResolver() (attackpath.ContextResolver, error) {
 		return attackpath.ContextResolver{}, err
 	}
 	return attackpath.EmbeddedResolver(host), nil
-}
-
-func hostRPCEndpoint() (string, bool) {
-	if value, ok := os.LookupEnv(hostsdk.EnvRPCURL); ok {
-		return strings.TrimSpace(value), true
-	}
-	if value, ok := os.LookupEnv(hostsdk.EnvLegacyRPCEndpoint); ok {
-		return strings.TrimSpace(value), true
-	}
-	return "", false
 }
