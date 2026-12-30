@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/internal/mcpsdk"
+	"github.com/xsec-labs/xsec-plugins/sdk/go/hostsdk"
 )
 
 const (
@@ -67,7 +68,7 @@ func (s *Server) handleCall(ctx context.Context, request *mcpsdk.CallToolRequest
 
 func (s *Server) execute(ctx context.Context, request *mcpsdk.CallToolRequest) (execution, error) {
 	name := request.Params.Name
-	host, err := s.resolver.Resolve(ctx, contextHandleFrom(request.Params.Meta), name)
+	host, err := s.resolver.Resolve(ctx, hostsdk.Handle(request.Params.Meta), name)
 	if err != nil {
 		return execution{}, err
 	}
@@ -259,7 +260,7 @@ func (s *Server) control(ctx context.Context, params json.RawMessage) (json.RawM
 	if err != nil {
 		return nil, rpcError(mcpsdk.JSONRPCCodeInvalidParams, err)
 	}
-	host, err := s.resolver.ResolveControl(ctx, contextHandleFrom(wire.Meta))
+	host, err := s.resolver.ResolveControl(ctx, hostsdk.Handle(wire.Meta))
 	if err != nil {
 		return nil, rpcError(mcpsdk.JSONRPCCodeInvalidRequest, err)
 	}
@@ -328,11 +329,6 @@ func resourceURI(host HostContext, revision int64) string {
 		segments[i] = url.PathEscape(segment)
 	}
 	return resourceURIOrigin + strings.Join(segments, "/")
-}
-
-func contextHandleFrom(meta map[string]any) string {
-	handle, _ := meta[contextHandleMetaKey].(string)
-	return handle
 }
 
 func rpcError(code int64, err error) *mcpsdk.JSONRPCError {
