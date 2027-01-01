@@ -3,29 +3,78 @@ package attackpath
 import (
 	"encoding/json"
 
-	"github.com/xsec-labs/xsec-plugin-attack-path/sidecar/internal/mcpsdk"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// toolDescriptors lists the attack-path tools. The node, finding and list tools keep the names, descriptions and
-// schemas the Rust sidecar published; the attack_path_edge_* tools are new.
-func toolDescriptors() []*mcpsdk.Tool {
-	return []*mcpsdk.Tool{
-		tool("attack_path_node_create", "Create an attack-path node.", nodeCreateSchema),
-		tool("attack_path_node_update", "Update an attack-path node. Parents may also change title, brief, target, priority, or parentId (reparenting syncs the derive edge); node type is immutable.", nodeUpdateSchema),
-		tool("attack_path_node_get", "Read one attack-path node.", nodeIDSchema),
-		tool("attack_path_node_delete", "Delete an attack-path node that has no child nodes and no linked findings; edges touching the node are deleted with it.", nodeDeleteSchema),
-		tool("attack_path_list", "List attack-path nodes for the active assignment, with optional type, status, parentId, minPriority filters and created/priority sorting.", nodeListSchema),
-		tool("attack_path_finding_add", "Add or partially update a shared finding by fingerprint (omitted optional fields keep their existing values on update).", findingAddSchema),
-		tool("attack_path_finding_delete", "Delete a shared finding by fingerprint.", findingDeleteSchema),
-		tool("attack_path_findings_list", "List shared findings for the active assignment, optionally filtered by nodeId.", findingsListSchema),
-		tool("attack_path_edge_create", "Create an intent_chain or prove edge between two attack-path nodes.", edgeCreateSchema),
-		tool("attack_path_edge_delete", "Delete an intent_chain or prove edge between two attack-path nodes (derive edges are managed via parentId).", edgeDeleteSchema),
-		tool("attack_path_edge_list", "List attack-path edges between nodes of the active assignment.", emptySchema),
-	}
+// treeTool is one MCP tool and the Host method it forwards to. The Host checks the arguments; the schema tells the
+// Agent what they are.
+type treeTool struct {
+	name        string
+	hostMethod  string
+	description string
+	schema      string
 }
 
-func tool(name, description, schema string) *mcpsdk.Tool {
-	return &mcpsdk.Tool{Name: name, Description: description, InputSchema: json.RawMessage(schema)}
+func (t treeTool) descriptor() *mcp.Tool {
+	return &mcp.Tool{Name: t.name, Description: t.description, InputSchema: json.RawMessage(t.schema)}
+}
+
+var treeTools = []treeTool{
+	{
+		name: "attack_path_node_create", hostMethod: "host.tasktree.nodes.create",
+		description: "Create an attack-path node.",
+		schema:      nodeCreateSchema,
+	},
+	{
+		name: "attack_path_node_update", hostMethod: "host.tasktree.nodes.update",
+		description: "Update an attack-path node. Parents may also change title, brief, target, priority, or parentId (reparenting syncs the derive edge); node type is immutable.",
+		schema:      nodeUpdateSchema,
+	},
+	{
+		name: "attack_path_node_get", hostMethod: "host.tasktree.nodes.get",
+		description: "Read one attack-path node.",
+		schema:      nodeIDSchema,
+	},
+	{
+		name: "attack_path_node_delete", hostMethod: "host.tasktree.nodes.delete",
+		description: "Delete an attack-path node that has no child nodes and no linked findings; edges touching the node are deleted with it.",
+		schema:      nodeDeleteSchema,
+	},
+	{
+		name: "attack_path_list", hostMethod: "host.tasktree.nodes.list",
+		description: "List attack-path nodes for the active assignment, with optional type, status, parentId, minPriority filters and created/priority sorting.",
+		schema:      nodeListSchema,
+	},
+	{
+		name: "attack_path_finding_add", hostMethod: "host.tasktree.findings.add",
+		description: "Add or partially update a shared finding by fingerprint (omitted optional fields keep their existing values on update).",
+		schema:      findingAddSchema,
+	},
+	{
+		name: "attack_path_finding_delete", hostMethod: "host.tasktree.findings.delete",
+		description: "Delete a shared finding by fingerprint.",
+		schema:      findingDeleteSchema,
+	},
+	{
+		name: "attack_path_findings_list", hostMethod: "host.tasktree.findings.list",
+		description: "List shared findings for the active assignment, optionally filtered by nodeId.",
+		schema:      findingsListSchema,
+	},
+	{
+		name: "attack_path_edge_create", hostMethod: "host.tasktree.edges.create",
+		description: "Create an intent_chain or prove edge between two attack-path nodes.",
+		schema:      edgeCreateSchema,
+	},
+	{
+		name: "attack_path_edge_delete", hostMethod: "host.tasktree.edges.delete",
+		description: "Delete an intent_chain or prove edge between two attack-path nodes (derive edges are managed via parentId).",
+		schema:      edgeDeleteSchema,
+	},
+	{
+		name: "attack_path_edge_list", hostMethod: "host.tasktree.edges.list",
+		description: "List attack-path edges between nodes of the active assignment.",
+		schema:      emptySchema,
+	},
 }
 
 const emptySchema = `{

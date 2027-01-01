@@ -15,6 +15,7 @@ start a second copy of the sidecar.
 
 Release artifacts inject the platform-native `bin/attack-path-mcp`; source
 directories remain binary-free. The MCP Fabric supplies task identity and
-permissions, while the sidecar stores nodes and findings in `PLUGIN_DATA`.
+permissions. The sidecar keeps no data: each tool is one `host.tasktree.*` method (Plugin
+API 2.6.0), and Desktop checks, stores and announces every change. It only runs inside Desktop.
 Package files stay immutable; Host APIs retain browser, proxy, evidence, report,
 terminal, audit and sub-agent operations.
